@@ -109,12 +109,15 @@ onUnmounted(() => {
       <div v-if="readError && calendarVisible" class="planner-message" role="alert">
         {{ readError }} <button class="planner-button" type="button" @click="refresh()">重试</button>
       </div>
+      <div v-if="catalog.error.value && calendarVisible" class="planner-message" role="alert">
+        {{ catalog.error.value }} <button class="planner-button" type="button" @click="catalog.refresh()">重新读取配置</button>
+      </div>
       <p v-if="writeError || authError" class="planner-message" role="alert">{{ writeError || authError }}</p>
       <p v-if="loading && calendarVisible" class="loading-message" role="status">正在读取日程…</p>
       <RecordsView v-if="mode === 'records'" :query="recordQuery" :today="today" :events="data.events"
-        :checkins="shownCheckins" :loading="loading" :error="readError"
+        :checkins="shownCheckins" :loading="loading || catalog.loading.value" :error="catalog.error.value || readError"
         :activities="catalog.data.value.activities" :habits="catalog.data.value.habits"
-        @update="recordQuery = $event" @retry="refresh()" />
+        @update="recordQuery = $event" @retry="catalog.error.value ? catalog.refresh() : refresh()" />
       <ChallengesView v-else-if="mode === 'challenges'" :data="challenges.data.value" :today="today"
         :loading="challenges.loading.value" :error="challenges.error.value"
         :mutation-error="challenges.mutationError.value" :busy="challenges.busy.value"
@@ -123,6 +126,7 @@ onUnmounted(() => {
         @retry="challenges.refresh()" @retry-catalog="catalog.refresh()" />
       <CatalogView v-else-if="mode === 'catalog'" :catalog="catalog.data.value"
         :loading="catalog.loading.value" :error="catalog.error.value" :busy="catalog.busy.value"
+        :get-impact="catalog.getImpact" :change-state="catalog.changeState"
         :mutation-error="catalog.mutationError.value" @save="catalog.save" @retry="catalog.refresh()" />
       <CalendarView v-else :mode="mode" :selected="selected" :today="today"
         :events="data.events" :checkins="shownCheckins" :checkins-ready="checkinsReady" :pending-habits="pendingHabits"

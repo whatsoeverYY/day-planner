@@ -8,6 +8,10 @@
 
 在「配置」中分别新增或编辑活动类型和打卡项目。固定 ID 用于关联日程和历史打卡，改名后各视图会显示新名称。活动可从七种日历配色中选择，新增打卡项目从创建当天开始计入统计。
 
+删除项目时可选择移入回收站或完全删除。活动类型移入回收站会保留已经开始的日程，并永久移除尚未开始的日程，以北京时间为准。打卡项目移入回收站后，历史打卡仍可查看，关联挑战暂停，已达成的成绩保留。在「配置 → 回收站」中恢复即可继续使用原项目。整天停用的日期不计入应打卡天数，挑战按实际相邻日期计算连续天数。
+
+完全删除活动类型会清除其全部日程。完全删除打卡项目会清除其打卡记录和关联挑战。确认前会显示受影响的数量。
+
 工作日按北京时间的周一至周五计算。09:30–11:30 和 13:00–18:00 默认避开，活动与工作时段重叠时可以为这一条开启例外。活动属于一个日期，结束时间可设到当天 24:00。打卡可回填或取消，统计到北京时间的今天。
 
 ## 在本机运行
@@ -23,7 +27,7 @@ npm run dev
 
 ## 配置 Supabase
 
-1. 创建一个 [Supabase 项目](https://supabase.com/dashboard/projects)。在 SQL Editor 依次执行[基础迁移](supabase/migrations/20261110000000_create_planner.sql)、[挑战迁移](supabase/migrations/20261110010000_create_challenges.sql)、[配置迁移](supabase/migrations/20261110020000_create_item_catalog.sql)、[配色迁移](supabase/migrations/20261110030000_expand_activity_tones.sql)和[挑战关联迁移](supabase/migrations/20261110040000_link_challenges_to_habits.sql)。已有项目按顺序补跑尚未执行的迁移。配置迁移沿用已有活动与打卡 ID。
+1. 创建一个 [Supabase 项目](https://supabase.com/dashboard/projects)。在 SQL Editor 依次执行[基础迁移](supabase/migrations/20261110000000_create_planner.sql)、[挑战迁移](supabase/migrations/20261110010000_create_challenges.sql)、[配置迁移](supabase/migrations/20261110020000_create_item_catalog.sql)、[配色迁移](supabase/migrations/20261110030000_expand_activity_tones.sql)、[挑战关联迁移](supabase/migrations/20261110040000_link_challenges_to_habits.sql)和[回收站迁移](supabase/migrations/20261125000000_catalog_recycle_bin.sql)。已有项目按顺序补跑尚未执行的迁移。配置迁移沿用已有活动与打卡 ID。
 2. 在 [GitHub OAuth Apps](https://github.com/settings/developers) 新建 OAuth App。Homepage URL 填将使用的站点地址，例如 `https://<你的用户名>.github.io/day-planner/`。Authorization callback URL 填 Supabase 的 GitHub provider 页面给出的地址，通常是 `https://<project-ref>.supabase.co/auth/v1/callback`。
 3. 在 Supabase 的 **Authentication → Sign In / Providers** 启用 GitHub，填 Client ID 和 Client Secret。Client Secret 只保存在 Supabase。个人项目保留 GitHub 登录，关闭其他登录方式和匿名登录。
 4. 在 **Authentication → URL Configuration** 将 Site URL 设为 GitHub Pages 站点地址。把带结尾斜杠的站点地址和实际用于本机调试的地址加入 Redirect URLs，例如 `http://localhost:5173/`。如果终端实际使用 `127.0.0.1` 或不同端口，也把那个完整地址加进去。

@@ -5,27 +5,22 @@ import {
   validateItemName,
   type ActivityDefinition,
   type ActivityTone,
+  type CatalogAction,
+  type CatalogImpact,
+  type CatalogKind,
   type HabitDefinition,
   type PlannerCatalog,
-} from '../domain/catalog'
-import { todayInBeijing } from '../domain/planner'
+} from '../domain/catalog.ts'
+import { todayInBeijing, type PlannerEvent } from '../domain/planner.ts'
+import { cloudCatalogLifecycle } from './cloudCatalogLifecycle.ts'
+import { readLocalState, updateLocalState, type LocalState } from './localState.ts'
 
 export interface CatalogRepository {
   read(): Promise<PlannerCatalog>
   saveActivity(definition: ActivityDefinition, editing: boolean): Promise<void>
   saveHabit(definition: HabitDefinition, editing: boolean): Promise<void>
-}
-
-const localKey = 'day-planner.catalog.v1'
-
-function getLocalCatalog(): PlannerCatalog {
-  const stored = localStorage.getItem(localKey)
-  if (!stored) return defaultCatalog()
-  const catalog = JSON.parse(stored) as PlannerCatalog
-  if (!catalog || !Array.isArray(catalog.activities) || !Array.isArray(catalog.habits)) {
-    throw new Error('无法读取本机的项目配置。')
-  }
-  return catalog
+  impact(kind: CatalogKind, id: string): Promise<CatalogImpact>
+  changeState(kind: CatalogKind, id: string, action: CatalogAction, expected?: CatalogImpact): Promise<void>
 }
 
 function validatedName(name: string) {
@@ -39,7 +34,7 @@ function validatedTone(tone: ActivityTone) {
   return tone
 }
 
-function saveLocalItem<Item extends { id: string }>(
+function saveLocalItem<Item extends { id: string; archivedAt?: string | null }>(
   items: Item[],
   definition: Item,
   editing: boolean,
@@ -48,29 +43,108 @@ function saveLocalItem<Item extends { id: string }>(
   const index = items.findIndex(({ id }) => id === definition.id)
   if (editing) {
     if (index === -1) throw new Error('找不到这个项目，请刷新后重试。')
+    if (items[index].archivedAt) throw new Error('项目已移入回收站。')
     items[index] = applyEdit(items[index])
   } else if (index === -1) {
     items.push(definition)
   }
 }
 
+function startsAfter(event: PlannerEvent, now: Date) {
+  const midnight = Date.parse(event.date + 'T00:00:00+08:00')
+  return midnight + event.start * 60_000 > now.getTime()
+}
+
+function localImpact(state: LocalState, kind: CatalogKind, id: string, now: Date): CatalogImpact {
+  if (kind === 'activity') {
+    const events = state.planner.events.filter((event) => event.activity === id)
+    return {
+      events: events.length,
+      futureEvents: events.filter((event) => startsAfter(event, now)).length,
+      checkins: 0,
+      challenges: 0,
+    }
+  }
+  return {
+    events: 0, futureEvents: 0,
+    checkins: state.planner.checkins.filter((row) => row.habit === id).length,
+    challenges: state.challenges.challenges.filter((row) => row.habitId === id).length,
+  }
+}
+
+function purgeHabit(state: LocalState, id: string) {
+  const linked = new Set(state.challenges.challenges.filter((row) => row.habitId === id).map((row) => row.id))
+  state.challenges.checkins = state.challenges.checkins.filter((row) => !linked.has(row.challengeId))
+  state.challenges.challenges = state.challenges.challenges.filter((row) => row.habitId !== id)
+  state.planner.checkins = state.planner.checkins.filter((row) => row.habit !== id)
+  state.catalog.habits = state.catalog.habits.filter((row) => row.id !== id)
+}
+
 export const localCatalogRepository: CatalogRepository = {
   async read() {
-    return getLocalCatalog()
+    return readLocalState().catalog
   },
   async saveActivity(definition, editing) {
     const name = validatedName(definition.name)
     const tone = validatedTone(definition.tone)
-    const catalog = getLocalCatalog()
-    saveLocalItem(catalog.activities, { ...definition, name, tone }, editing, (item) => ({ ...item, name, tone }))
-    localStorage.setItem(localKey, JSON.stringify(catalog))
+    await updateLocalState(({ catalog }) => {
+      saveLocalItem(catalog.activities, { id: definition.id, name, tone }, editing, (item) => ({ ...item, name, tone }))
+    })
   },
   async saveHabit(definition, editing) {
     const name = validatedName(definition.name)
-    const catalog = getLocalCatalog()
     const habit = { id: definition.id, name, startDate: todayInBeijing() }
-    saveLocalItem(catalog.habits, habit, editing, (item) => ({ ...item, name }))
-    localStorage.setItem(localKey, JSON.stringify(catalog))
+    await updateLocalState(({ catalog }) => {
+      saveLocalItem(catalog.habits, habit, editing, (item) => ({ ...item, name }))
+    })
+  },
+  async impact(kind, id) {
+    const state = readLocalState()
+    const items = kind === 'activity' ? state.catalog.activities : state.catalog.habits
+    if (!items.some((item) => item.id === id)) throw new Error('找不到这个项目，请刷新后重试。')
+    return localImpact(state, kind, id, new Date())
+  },
+  async changeState(kind, id, action, expected) {
+    await updateLocalState((state) => {
+      const { catalog, planner } = state
+      const items = kind === 'activity' ? catalog.activities : catalog.habits
+      const item = items.find((item) => item.id === id)
+      if (!item) {
+        if (action === 'purge') return
+        throw new Error('找不到这个项目，请刷新后重试。')
+      }
+      const now = new Date()
+      if ((action === 'archive' && item.archivedAt) || (action === 'restore' && !item.archivedAt)) return
+      if (action !== 'restore') {
+        const impact = localImpact(state, kind, id, now)
+        if (!expected || impact.futureEvents !== expected.futureEvents || impact.events !== expected.events ||
+            impact.checkins !== expected.checkins || impact.challenges !== expected.challenges) {
+          throw new Error('CATALOG_IMPACT_CHANGED')
+        }
+      }
+      if (action === 'purge') {
+        if (kind === 'activity') {
+          catalog.activities = catalog.activities.filter((row) => row.id !== id)
+          planner.events = planner.events.filter((event) => event.activity !== id)
+        } else {
+          purgeHabit(state, id)
+        }
+        return
+      }
+      item.archivedAt = action === 'archive' ? now.toISOString() : null
+      if ('startDate' in item) {
+        const date = todayInBeijing(now)
+        if (action === 'archive') {
+          item.pauses ??= []
+          item.pauses.push({ from: date, to: null })
+        } else {
+          const pause = item.pauses?.at(-1)
+          if (pause && !pause.to) pause.to = date
+        }
+      } else if (action === 'archive') {
+        planner.events = planner.events.filter((event) => event.activity !== id || !startsAfter(event, now))
+      }
+    })
   },
 }
 
@@ -78,6 +152,7 @@ interface CatalogRow {
   id: string
   name: string
   created_at: string
+  archived_at: string | null
 }
 
 interface ActivityRow extends CatalogRow {
@@ -86,6 +161,7 @@ interface ActivityRow extends CatalogRow {
 
 interface HabitRow extends CatalogRow {
   start_date: string
+  pauses: HabitDefinition['pauses']
 }
 
 async function collectRows<Row extends CatalogRow>(
@@ -111,12 +187,13 @@ async function collectRows<Row extends CatalogRow>(
 
 export function cloudCatalogRepository(client: SupabaseClient, userId: string): CatalogRepository {
   return {
+    ...cloudCatalogLifecycle(client),
     async read() {
       const defaults = defaultCatalog()
       const [activities, habits] = await Promise.all([
         collectRows<ActivityRow>((cursor) => {
           let query = client.from('planner_activity_types')
-            .select('id,name,tone,created_at')
+            .select('id,name,tone,created_at,archived_at')
             .eq('user_id', userId)
             .order('id')
             .limit(500)
@@ -125,7 +202,7 @@ export function cloudCatalogRepository(client: SupabaseClient, userId: string): 
         }, defaults.activities),
         collectRows<HabitRow>((cursor) => {
           let query = client.from('planner_habit_types')
-            .select('id,name,start_date,created_at')
+            .select('id,name,start_date,created_at,archived_at,pauses')
             .eq('user_id', userId)
             .order('id')
             .limit(500)
@@ -134,15 +211,17 @@ export function cloudCatalogRepository(client: SupabaseClient, userId: string): 
         }, defaults.habits),
       ])
       return {
-        activities: activities.map(({ id, name, tone }) => ({ id, name, tone })),
-        habits: habits.map(({ id, name, start_date }) => ({ id, name, startDate: start_date })),
+        activities: activities.map(({ id, name, tone, archived_at }) => ({ id, name, tone, archivedAt: archived_at })),
+        habits: habits.map(({ id, name, start_date, archived_at, pauses }) => ({
+          id, name, startDate: start_date, archivedAt: archived_at, pauses,
+        })),
       }
     },
     async saveActivity({ id, name, tone }, editing) {
       const details = { name: validatedName(name), tone: validatedTone(tone) }
       const table = client.from('planner_activity_types')
       const { error, data } = editing
-        ? await table.update(details).eq('user_id', userId).eq('id', id).select('id').maybeSingle()
+        ? await table.update(details).eq('user_id', userId).eq('id', id).is('archived_at', null).select('id').maybeSingle()
         : await table.upsert({ user_id: userId, id, ...details }, { onConflict: 'user_id,id', ignoreDuplicates: true })
       if (error) throw error
       if (editing && !data) throw new Error('找不到这个活动，请刷新后重试。')
@@ -151,7 +230,7 @@ export function cloudCatalogRepository(client: SupabaseClient, userId: string): 
       const details = { name: validatedName(name) }
       const table = client.from('planner_habit_types')
       const { error, data } = editing
-        ? await table.update(details).eq('user_id', userId).eq('id', id).select('id').maybeSingle()
+        ? await table.update(details).eq('user_id', userId).eq('id', id).is('archived_at', null).select('id').maybeSingle()
         : await table.upsert({ user_id: userId, id, ...details }, { onConflict: 'user_id,id', ignoreDuplicates: true })
       if (error) throw error
       if (editing && !data) throw new Error('找不到这个打卡项目，请刷新后重试。')

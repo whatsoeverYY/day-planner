@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import CalendarDayPanel from './CalendarDayPanel.vue'
 import CalendarTimeline from './CalendarTimeline.vue'
-import type { ActivityDefinition, HabitDefinition } from '../domain/catalog'
+import { habitEligibleOn, type ActivityDefinition, type HabitDefinition } from '../domain/catalog'
 import {
   clock,
   dayLabel,
@@ -41,6 +41,10 @@ const emit = defineEmits<{
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const calendarWeekdays = [...weekdays.slice(1), weekdays[0]]
 const activitiesById = computed(() => new Map(props.activities.map((item) => [item.id, item])))
+const legendActivities = computed(() => {
+  const scheduled = new Set(props.events.map((event) => event.activity))
+  return props.activities.filter((item) => !item.archivedAt || scheduled.has(item.id))
+})
 const dayPanel = ref<InstanceType<typeof CalendarDayPanel> | null>(null)
 
 const eventsByDate = computed(() => {
@@ -80,7 +84,7 @@ function activityToneClass(id: Activity) {
 
 function describeDay(date: string) {
   const events = eventsByDate.value.get(date) ?? []
-  const habits = props.habits.filter((habit) => habit.startDate <= date)
+  const habits = props.habits.filter((habit) => habitEligibleOn(habit, date))
   const checks = checksByDate.value.get(date)
   const checkCount = habits.filter((habit) => checks?.has(habit.id)).length
   const activityTones = [...new Set(events.map((event) => activityToneClass(event.activity)))]
@@ -246,7 +250,7 @@ async function selectMonthDay(date: string) {
       </div>
 
       <div v-if="mode !== 'day'" class="calendar-legend" aria-label="日历图例">
-        <span v-for="activity in activities" :key="activity.id">
+        <span v-for="activity in legendActivities" :key="activity.id">
           <b class="tone-dot" :class="'tone-' + activity.tone" aria-hidden="true"></b>{{ activity.name }}
         </span>
         <span v-if="mode === 'week'"><b class="work-key" aria-hidden="true"></b>工作时段</span>

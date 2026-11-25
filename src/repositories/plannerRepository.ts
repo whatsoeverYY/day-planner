@@ -9,8 +9,9 @@ import {
   type PlannerData,
   type PlannerEvent,
   type RecordQuery,
-} from '../domain/planner'
-import { localCatalogRepository } from './catalogRepository'
+} from '../domain/planner.ts'
+import { habitEligibleOn } from '../domain/catalog.ts'
+import { readLocalState, updateLocalState } from './localState.ts'
 
 export interface PlannerRepository {
   read(range: DateRange | RecordQuery): Promise<PlannerData>
@@ -19,7 +20,6 @@ export interface PlannerRepository {
   setCheckin(date: string, habit: Habit, checked: boolean): Promise<void>
 }
 
-const localKey = 'day-planner.local.v1'
 const pageSize = 500
 
 function inRange(date: string, range: DateRange) {
@@ -36,19 +36,9 @@ function validateCheckin(date: string) {
   if (date > todayInBeijing()) throw new Error('到当天后可以打卡。')
 }
 
-function getLocalData(): PlannerData {
-  const stored = localStorage.getItem(localKey)
-  if (!stored) return { events: [], checkins: [] }
-  const data = JSON.parse(stored) as PlannerData
-  if (!Array.isArray(data.events) || !Array.isArray(data.checkins)) {
-    throw new Error('无法读取本机的日程数据。')
-  }
-  return data
-}
-
 export const localRepository: PlannerRepository = {
   async read(range) {
-    const data = getLocalData()
+    const data = readLocalState().planner
     const query = 'kind' in range ? range : undefined
     return {
       events: data.events.filter((event) =>
@@ -61,32 +51,32 @@ export const localRepository: PlannerRepository = {
   },
   async saveEvent(event, editing) {
     validateDraft(event)
-    const { activities } = await localCatalogRepository.read()
-    if (!activities.some(({ id }) => id === event.activity)) throw new Error('活动类型不存在。')
-    const data = getLocalData()
-    if (editing && !data.events.some((existing) => existing.id === event.id)) {
-      throw new Error('这条活动已删除，请关闭表单后重试。')
-    }
-    data.events = data.events.filter((existing) => existing.id !== event.id).concat(event)
-    localStorage.setItem(localKey, JSON.stringify(data))
+    await updateLocalState(({ catalog, planner }) => {
+      const existing = planner.events.find((row) => row.id === event.id)
+      if (!existing && editing) throw new Error('这条活动已删除，请关闭表单后重试。')
+      const activity = catalog.activities.find((row) => row.id === event.activity)
+      if (!activity) throw new Error('活动类型不存在。')
+      if (activity.archivedAt || catalog.activities.some((row) => row.id === existing?.activity && row.archivedAt)) {
+        throw new Error('活动类型已移入回收站。')
+      }
+      planner.events = planner.events.filter((row) => row.id !== event.id).concat(event)
+    })
   },
   async deleteEvent(id) {
-    const data = getLocalData()
-    data.events = data.events.filter((event) => event.id !== id)
-    localStorage.setItem(localKey, JSON.stringify(data))
+    await updateLocalState(({ planner }) => {
+      planner.events = planner.events.filter((event) => event.id !== id)
+    })
   },
   async setCheckin(date, habit, checked) {
-    if (checked) {
-      validateCheckin(date)
-      const { habits } = await localCatalogRepository.read()
-      if (!habits.some((item) => item.id === habit && item.startDate <= date)) {
-        throw new Error('该项目在所选日期尚未开始。')
+    validateCheckin(date)
+    await updateLocalState(({ catalog, planner }) => {
+      const item = catalog.habits.find((item) => item.id === habit)
+      if (!item || item.archivedAt || !habitEligibleOn(item, date)) {
+        throw new Error('该项目在所选日期不可打卡。')
       }
-    }
-    const data = getLocalData()
-    data.checkins = data.checkins.filter((row) => row.date !== date || row.habit !== habit)
-    if (checked) data.checkins.push({ date, habit })
-    localStorage.setItem(localKey, JSON.stringify(data))
+      planner.checkins = planner.checkins.filter((row) => row.date !== date || row.habit !== habit)
+      if (checked) planner.checkins.push({ date, habit })
+    })
   },
 }
 

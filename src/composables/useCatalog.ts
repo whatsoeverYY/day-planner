@@ -1,17 +1,20 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
-import { defaultCatalog, validateItemName, type CatalogChange } from '../domain/catalog'
-import { todayInBeijing } from '../domain/planner'
+import {
+  validateItemName, type PlannerCatalog,
+  type CatalogAction, type CatalogChange, type CatalogImpact, type CatalogKind,
+} from '../domain/catalog.ts'
+import { todayInBeijing } from '../domain/planner.ts'
 import type { CatalogRepository } from '../repositories/catalogRepository'
 
-const migrationRequired = '请先在 Supabase 中运行活动和打卡项目的配置迁移。'
+const migrationRequired = '请先在 Supabase 中运行最新的项目配置和回收站迁移。'
 
 function missingMigration(error: unknown) {
   return !!error && typeof error === 'object' && 'code' in error &&
-    (error.code === 'PGRST205' || error.code === '42P01')
+    ['PGRST202', 'PGRST204', 'PGRST205', '42P01', '42703', '42883'].includes(String(error.code))
 }
 
 export function useCatalog(repository: Ref<CatalogRepository | null>) {
-  const data = shallowRef(defaultCatalog())
+  const data = shallowRef<PlannerCatalog>({ activities: [], habits: [] })
   const loading = ref(false)
   const error = ref('')
   const mutationError = ref('')
@@ -46,7 +49,8 @@ export function useCatalog(repository: Ref<CatalogRepository | null>) {
   }
 
   watch(repository, () => {
-    data.value = defaultCatalog()
+    data.value = { activities: [], habits: [] }
+    busy.value = false
     error.value = ''
     mutationError.value = ''
     pending = null
@@ -77,7 +81,7 @@ export function useCatalog(repository: Ref<CatalogRepository | null>) {
         data.value = {
           ...data.value,
           activities: editing
-            ? activities.map((item) => item.id === activity.id ? activity : item)
+            ? activities.map((item) => item.id === activity.id ? { ...item, ...activity } : item)
             : [...activities.filter((item) => item.id !== activity.id), activity],
         }
       } else {
@@ -89,7 +93,7 @@ export function useCatalog(repository: Ref<CatalogRepository | null>) {
         data.value = {
           ...data.value,
           habits: editing
-            ? habits.map((item) => item.id === habit.id ? habit : item)
+            ? habits.map((item) => item.id === habit.id ? { ...item, ...habit } : item)
             : [...habits.filter((item) => item.id !== habit.id), habit],
         }
       }
@@ -98,11 +102,49 @@ export function useCatalog(repository: Ref<CatalogRepository | null>) {
     } catch (cause) {
       if (source === repository.value) {
         mutationError.value = missingMigration(cause) ? migrationRequired : '保存配置失败，请重试。'
+        await refresh(false)
       }
     } finally {
-      busy.value = false
+      if (source === repository.value) busy.value = false
     }
   }
 
-  return { data, loading, error, mutationError, busy, refresh, save }
+  async function getImpact(kind: CatalogKind, id: string): Promise<CatalogImpact> {
+    const source = repository.value
+    if (!source) throw new Error('项目配置暂不可用。')
+    try {
+      const impact = await source.impact(kind, id)
+      if (source !== repository.value) throw new Error()
+      return impact
+    } catch (cause) {
+      throw new Error(missingMigration(cause) ? migrationRequired : '读取影响范围失败，请重试。')
+    }
+  }
+
+  async function changeState(kind: CatalogKind, id: string, action: CatalogAction, expected?: CatalogImpact) {
+    const source = repository.value
+    if (!source || busy.value || loading.value || error.value) return false
+    busy.value = true
+    mutationError.value = ''
+    try {
+      await source.changeState(kind, id, action, expected)
+      if (source !== repository.value) return false
+      await refresh(false)
+      if (source === repository.value && error.value) error.value = '操作已完成，配置列表刷新失败，请重试。'
+      return source === repository.value
+    } catch (cause) {
+      if (source === repository.value) {
+        if (missingMigration(cause)) mutationError.value = migrationRequired
+        else if (cause && typeof cause === 'object' && 'message' in cause && cause.message === 'CATALOG_IMPACT_CHANGED') {
+          mutationError.value = '关联记录已变化，请重新核对影响范围。'
+        } else mutationError.value = '操作未能确认，请刷新后重试。'
+        await refresh(false)
+      }
+      return false
+    } finally {
+      if (source === repository.value) busy.value = false
+    }
+  }
+
+  return { data, loading, error, mutationError, busy, refresh, save, getImpact, changeState }
 }

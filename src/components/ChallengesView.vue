@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { HabitDefinition } from '../domain/catalog'
+import { habitEligibleOn, type HabitDefinition } from '../domain/catalog'
 import {
   MAX_CHALLENGE_DAYS,
   challengeProgress,
   validateChallenge,
 } from '../domain/challenges'
 import type { Challenge, ChallengeData, ChallengeDraft } from '../domain/challenges'
-import { dayCount, isDateKey, shiftDay } from '../domain/planner'
+import { dayCount, isDateKey, shiftDay, todayInBeijing } from '../domain/planner'
 
 const props = defineProps<{
   data: ChallengeData
@@ -40,8 +40,9 @@ let pendingCreate: { draft: ChallengeDraft; existing: Set<string> } | undefined
 const confirming = ref<string | null>(null)
 const checkDates = ref<Record<string, string>>({})
 
-const catalogUnavailable = computed(() => props.catalogLoading || Boolean(props.catalogError) || !props.habits.length)
-const selectedHabit = computed(() => props.habits.find(({ id }) => id === habitId.value))
+const activeHabits = computed(() => props.habits.filter((habit) => !habit.archivedAt))
+const catalogUnavailable = computed(() => props.catalogLoading || Boolean(props.catalogError) || !activeHabits.value.length)
+const selectedHabit = computed(() => activeHabits.value.find(({ id }) => id === habitId.value))
 
 const cards = computed(() => {
   const checkinsByChallenge = new Map<string, Set<string>>()
@@ -51,21 +52,24 @@ const cards = computed(() => {
     checkinsByChallenge.set(checkin.challengeId, dates)
   }
   return props.data.challenges.map((challenge) => {
+    const habit = props.habits.find((item) => item.id === challenge.habitId)
+    const pausedOn = habit?.archivedAt ? todayInBeijing(new Date(habit.archivedAt)) : null
     const dates = checkinsByChallenge.get(challenge.id) ?? new Set<string>()
     const started = challenge.startDate <= props.today
     const recentCount = started ? Math.min(7, dayCount(challenge.startDate, props.today)) : 0
     const recent = Array.from({ length: recentCount }, (_, index) => {
       const date = shiftDay(props.today, index + 1 - recentCount)
-      return { date, checked: dates.has(date) }
+      return { date, checked: dates.has(date), eligible: !habit || habitEligibleOn(habit, date) }
     })
     const date = checkDates.value[challenge.id] ?? props.today
     return {
       ...challenge,
+      pausedOn,
       started,
       recent,
       date,
       checked: dates.has(date),
-      progress: challengeProgress(challenge, [...dates], props.today),
+      progress: challengeProgress(challenge, [...dates], pausedOn ?? props.today),
     }
   })
 })
@@ -156,7 +160,7 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
       <p role="alert">{{ catalogError }}</p>
       <button type="button" class="planner-button" @click="emit('retryCatalog')">重新读取项目</button>
     </div>
-    <p v-else-if="!habits.length" class="challenge-note">请先在「配置」中添加打卡项目。</p>
+    <p v-else-if="!activeHabits.length" class="challenge-note">新建挑战前，请在「配置」中添加或恢复打卡项目。</p>
 
     <form v-if="creating" class="challenge-form" :aria-busy="busy" @submit.prevent="createChallenge">
       <div class="challenge-fields">
@@ -169,7 +173,7 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
             required
           >
             <option disabled value="">请选择打卡项目</option>
-            <option v-for="habit in habits" :key="habit.id" :value="habit.id">{{ habit.name }}</option>
+            <option v-for="habit in activeHabits" :key="habit.id" :value="habit.id">{{ habit.name }}</option>
           </select>
         </label>
         <label class="record-field">
@@ -219,12 +223,12 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
             <p class="challenge-note"><time :datetime="item.startDate">{{ item.startDate }}</time> 开始</p>
           </div>
           <span class="challenge-status" :class="{ achieved: item.progress.complete }">
-            {{ item.progress.complete ? '已达成' : item.started ? '进行中' : '待开始' }}
+            {{ item.progress.complete ? '已达成' : item.pausedOn ? '已暂停' : item.started ? '进行中' : '待开始' }}
           </span>
         </header>
 
         <dl class="challenge-metrics" aria-live="polite">
-          <div><dt>当前连续</dt><dd>{{ item.progress.current }} 天</dd></div>
+          <div><dt>{{ item.pausedOn ? '停用时连续' : '当前连续' }}</dt><dd>{{ item.progress.current }} 天</dd></div>
           <div><dt>最长连续</dt><dd>{{ item.progress.longest }} 天</dd></div>
           <div><dt>目标</dt><dd>{{ item.targetDays }} 天</dd></div>
         </dl>
@@ -235,7 +239,8 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
           :aria-label="item.title + ' 挑战进度'"
         ></progress>
 
-        <p v-if="item.habitId" class="challenge-note">从开始日期起，日历中的打卡自动计入此挑战。</p>
+        <p v-if="item.pausedOn" class="challenge-note">打卡项目已停用，可在配置的回收站中恢复。</p>
+        <p v-else-if="item.habitId" class="challenge-note">从开始日期起，日历中的打卡自动计入此挑战。</p>
         <template v-if="item.started">
           <div v-if="!item.habitId" class="challenge-check">
             <label class="record-field">
@@ -258,7 +263,7 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
           <ul class="challenge-history" aria-label="最近 7 天打卡">
             <li v-for="day in item.recent" :key="day.date" :class="{ checked: day.checked }">
               <time :datetime="day.date">{{ day.date.slice(5).replace('-', '/') }}</time>
-              <span :aria-label="day.checked ? '已完成' : '未打卡'" role="img">{{ day.checked ? '✓' : '–' }}</span>
+              <span :aria-label="day.checked ? '已完成' : day.eligible ? '未打卡' : '无须打卡'" role="img">{{ day.checked ? '✓' : day.eligible ? '–' : '休' }}</span>
             </li>
           </ul>
         </template>

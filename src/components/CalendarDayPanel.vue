@@ -93,12 +93,13 @@ function toggleHabit(habit: Habit, event: Event) {
           <BookOpen v-else-if="habit.id === 'reading'" :size="15" aria-hidden="true" />
           <CircleCheck v-else :size="15" aria-hidden="true" />
           {{ habit.name }}
+          <small v-if="habit.archivedAt">已停用</small>
         </span>
         <input
           type="checkbox"
           :checked="checkinsReady && (day.checks?.has(habit.id) ?? false)"
           :indeterminate="day.date <= today && !checkinsReady"
-          :disabled="day.date > today || !checkinsReady || pendingHabits.includes(habit.id)"
+          :disabled="Boolean(habit.archivedAt) || day.date > today || !checkinsReady || pendingHabits.includes(habit.id)"
           :aria-busy="pendingHabits.includes(habit.id)"
           @change="toggleHabit(habit.id, $event)"
         >

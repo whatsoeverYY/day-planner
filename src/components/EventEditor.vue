@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ActivityDefinition } from '../domain/catalog'
-import { dayLabel, isDateKey, isWorkday, overlapsWork, weekday } from '../domain/planner'
+import { clock, dayLabel, isDateKey, isWorkday, overlapsWork, weekday } from '../domain/planner'
 import type { Activity, EventDraft, PlannerEvent, TimeSelection } from '../domain/planner'
 
 const props = defineProps<{
@@ -22,8 +22,11 @@ const emit = defineEmits<{
 }>()
 
 const dialog = ref<HTMLDialogElement>()
+const activityOptions = computed(() => props.activities.filter((item) => !item.archivedAt))
+const originalType = computed(() => props.activities.find((item) => item.id === props.event?.activity))
+const archived = computed(() => Boolean(originalType.value?.archivedAt))
 const date = ref(props.event?.date ?? props.selection?.date ?? props.date)
-const activity = ref<Activity>(props.event?.activity ?? props.activities[0]?.id ?? '')
+const activity = ref<Activity>(props.event?.activity ?? activityOptions.value[0]?.id ?? '')
 const start = ref(props.event?.start ?? props.selection?.start ?? 18 * 60)
 const end = ref(props.event?.end ?? props.selection?.end ?? 19 * 60)
 const allowWork = ref(props.event?.workException ?? false)
@@ -47,19 +50,14 @@ const eventConflict = computed(() => props.events.some((item) =>
   item.start < end.value &&
   item.end > start.value,
 ))
-const activityOptions = computed<ActivityDefinition[]>(() => {
-  const previousId = props.event?.activity
-  if (!previousId || props.activities.some(({ id }) => id === previousId)) return props.activities
-  return [...props.activities, { id: previousId, name: '未命名活动', tone: 'purple' }]
-})
 const validActivity = computed(() => activityOptions.value.some(({ id }) => id === activity.value))
-const canSave = computed(() => validActivity.value && validDate.value && endAllowed(end.value))
+const canSave = computed(() => !archived.value && validActivity.value && validDate.value && endAllowed(end.value))
 const timeParts = computed(() => ({
   start: { hour: Math.floor(start.value / 60), minute: start.value % 60 },
   end: { hour: Math.floor(end.value / 60), minute: end.value % 60 },
 }))
 const messages = computed(() => {
-  if (!activityOptions.value.length) return ['请先在配置中新增活动类型。']
+  if (!activityOptions.value.length) return ['请先在配置中新增或恢复活动类型。']
   if (!validActivity.value) return ['请选择活动类型。']
   if (!validDate.value) return ['请选择有效的日期。']
   if (end.value <= start.value) return ['请选择晚于开始时间的结束时间。']
@@ -154,7 +152,7 @@ onBeforeUnmount(() => dialog.value?.close())
   <dialog ref="dialog" class="event-sheet" aria-labelledby="event-editor-heading" @cancel.prevent="close">
     <header class="sheet-heading">
       <div>
-        <h2 id="event-editor-heading">{{ event ? '编辑活动' : '新增活动' }}</h2>
+        <h2 id="event-editor-heading">{{ archived ? originalType?.name : event ? '编辑活动' : '新增活动' }}</h2>
         <p class="sheet-subtitle">
           {{ validDate ? `${dayLabel(date)} · 周${weekdays[weekday(date)]}` : '请选择日期' }}
         </p>
@@ -162,6 +160,10 @@ onBeforeUnmount(() => dialog.value?.close())
       <button type="button" class="planner-button icon-button" aria-label="关闭" :disabled="saving" @click="close">×</button>
     </header>
     <form :aria-busy="saving" @submit.prevent="save">
+      <p v-if="archived && event" class="form-message">
+        {{ clock(event.start) }}–{{ clock(event.end) }} · 活动类型已移入回收站
+      </p>
+      <template v-else>
       <fieldset class="form-group" :disabled="saving">
         <legend>活动类型</legend>
         <div class="type-options">
@@ -204,13 +206,14 @@ onBeforeUnmount(() => dialog.value?.close())
         <input v-model="allowWork" type="checkbox" name="exception" role="switch" :disabled="saving">
       </label>
       <p class="form-message" :class="{ warning: !canSave || workConflict || eventConflict }" role="status">{{ messages.join(' ') }}</p>
+      </template>
       <p v-if="error" class="form-message warning" role="alert">{{ error }}</p>
       <div class="sheet-actions">
         <button v-if="event" type="button" class="planner-button delete-button" :disabled="saving" @click="remove">
           {{ confirmingRemoval ? '确认删除' : '删除活动' }}
         </button>
-        <button type="button" class="planner-button" :disabled="saving" @click="close">取消</button>
-        <button type="submit" class="planner-button primary" :disabled="saving || !canSave">
+        <button type="button" class="planner-button" :disabled="saving" @click="close">{{ archived ? '关闭' : '取消' }}</button>
+        <button v-if="!archived" type="submit" class="planner-button primary" :disabled="saving || !canSave">
           {{ saving ? '处理中…' : '保存活动' }}
         </button>
       </div>

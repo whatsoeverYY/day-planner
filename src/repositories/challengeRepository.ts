@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { validateChallenge, type ChallengeData, type NewChallenge } from '../domain/challenges'
-import { isDateKey, todayInBeijing } from '../domain/planner'
-import { localCatalogRepository } from './catalogRepository'
+import { validateChallenge, type ChallengeData, type NewChallenge } from '../domain/challenges.ts'
+import { isDateKey, todayInBeijing } from '../domain/planner.ts'
+import { readLocalState, updateLocalState } from './localState.ts'
 
 export interface ChallengeRepository {
   read(): Promise<ChallengeData>
@@ -10,18 +10,7 @@ export interface ChallengeRepository {
   setCheckin(id: string, date: string, checked: boolean): Promise<void>
 }
 
-const localKey = 'day-planner.challenges.v1'
 const pageSize = 500
-
-function getLocalData(): ChallengeData {
-  const stored = localStorage.getItem(localKey)
-  if (!stored) return { challenges: [], checkins: [] }
-  const data = JSON.parse(stored) as ChallengeData
-  if (!Array.isArray(data.challenges) || !Array.isArray(data.checkins)) {
-    throw new Error('无法读取本机的挑战数据。')
-  }
-  return data
-}
 
 function normalizedChallenge(challenge: NewChallenge) {
   const error = validateChallenge(challenge)
@@ -37,35 +26,35 @@ function validateCheckinDate(date: string) {
 
 export const localChallengeRepository: ChallengeRepository = {
   async read() {
-    return getLocalData()
+    return readLocalState().challenges
   },
   async create(challenge) {
     const normalized = normalizedChallenge(challenge)
-    const { habits } = await localCatalogRepository.read()
-    if (!habits.some(({ id }) => id === normalized.habitId)) throw new Error('打卡项目不存在。')
-    const data = getLocalData()
-    if (data.challenges.some(({ id }) => id === normalized.id)) return
-    data.challenges.push(normalized)
-    localStorage.setItem(localKey, JSON.stringify(data))
+    await updateLocalState(({ catalog, challenges }) => {
+      if (!catalog.habits.some((row) => row.id === normalized.habitId && !row.archivedAt)) {
+        throw new Error('找不到可用的打卡项目。')
+      }
+      if (!challenges.challenges.some(({ id }) => id === normalized.id)) challenges.challenges.push(normalized)
+    })
   },
   async remove(id) {
-    const data = getLocalData()
-    data.challenges = data.challenges.filter((challenge) => challenge.id !== id)
-    data.checkins = data.checkins.filter((checkin) => checkin.challengeId !== id)
-    localStorage.setItem(localKey, JSON.stringify(data))
+    await updateLocalState(({ challenges }) => {
+      challenges.challenges = challenges.challenges.filter((challenge) => challenge.id !== id)
+      challenges.checkins = challenges.checkins.filter((checkin) => checkin.challengeId !== id)
+    })
   },
   async setCheckin(id, date, checked) {
     validateCheckinDate(date)
-    const data = getLocalData()
-    const challenge = data.challenges.find((row) => row.id === id)
-    if (challenge?.habitId) throw new Error('请在日历中更新这个项目的打卡记录。')
-    if (checked) {
-      if (!challenge) throw new Error('挑战已删除，请刷新后重试。')
-      if (date < challenge.startDate) throw new Error('请选择挑战开始当天或之后的日期。')
-    }
-    data.checkins = data.checkins.filter((row) => row.challengeId !== id || row.date !== date)
-    if (checked) data.checkins.push({ challengeId: id, date })
-    localStorage.setItem(localKey, JSON.stringify(data))
+    await updateLocalState(({ challenges }) => {
+      const challenge = challenges.challenges.find((row) => row.id === id)
+      if (challenge?.habitId) throw new Error('请在日历中更新这个项目的打卡记录。')
+      if (checked) {
+        if (!challenge) throw new Error('挑战已删除，请刷新后重试。')
+        if (date < challenge.startDate) throw new Error('请选择挑战开始当天或之后的日期。')
+      }
+      challenges.checkins = challenges.checkins.filter((row) => row.challengeId !== id || row.date !== date)
+      if (checked) challenges.checkins.push({ challengeId: id, date })
+    })
   },
 }
 

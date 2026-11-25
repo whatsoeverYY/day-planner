@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ActivityDefinition, HabitDefinition } from '../domain/catalog'
+import { eligibleHabitDays, habitEligibleOn, type ActivityDefinition, type HabitDefinition } from '../domain/catalog'
 import {
   WEEKDAYS, clock, dayCount, dayLabel, durationLabel, isDateKey, shiftDay, weekday,
 } from '../domain/planner'
@@ -35,10 +35,12 @@ const rangeError = computed(() => {
 })
 const isActivity = computed(() => props.query.kind === 'activity')
 const selectedValue = computed(() => itemValue(props.query.kind, props.query.item))
-const selectedItem = computed(() => (isActivity.value ? props.activities : props.habits)
-  .find(({ id }) => id === props.query.item))
+const selectedHabit = computed(() => isActivity.value ? undefined : props.habits.find(({ id }) => id === props.query.item))
+const selectedItem = computed(() => isActivity.value
+  ? props.activities.find(({ id }) => id === props.query.item)
+  : selectedHabit.value)
 const countedStart = computed(() => {
-  const startsOn = isActivity.value ? undefined : props.habits.find(({ id }) => id === props.query.item)?.startDate
+  const startsOn = selectedHabit.value?.startDate
   return startsOn && startsOn > props.query.start ? startsOn : props.query.start
 })
 const countedEnd = computed(() => props.query.end < props.today ? props.query.end : props.today)
@@ -49,8 +51,11 @@ const totalDuration = computed(() => matchingEvents.value.reduce((total, item) =
 const checkedDates = computed(() => new Set(props.checkins.filter((item) =>
   item.habit === props.query.item && item.date >= countedStart.value && item.date <= countedEnd.value && isDateKey(item.date),
 ).map((item) => item.date)))
-const countedDays = computed(() => !rangeError.value && countedStart.value <= countedEnd.value
+const calendarDays = computed(() => !rangeError.value && countedStart.value <= countedEnd.value
   ? dayCount(countedStart.value, countedEnd.value)
+  : 0)
+const countedDays = computed(() => calendarDays.value && selectedHabit.value
+  ? eligibleHabitDays(selectedHabit.value, countedStart.value, countedEnd.value)
   : 0)
 const checkinStreak = computed(() => {
   let previous = ''
@@ -65,12 +70,13 @@ const checkinStreak = computed(() => {
   const reachesEnd = previous === countedEnd.value || (endsToday && previous === shiftDay(props.today, -1))
   return { end: reachesEnd ? streak : 0, longest, endsToday }
 })
-const checkinPageCount = computed(() => Math.ceil(countedDays.value / checkinPageSize))
+const checkinPageCount = computed(() => Math.ceil(calendarDays.value / checkinPageSize))
 const checkinCalendar = computed(() => {
-  if (!countedDays.value) return null
+  const habit = selectedHabit.value
+  if (!calendarDays.value || !habit) return null
 
   const offset = checkinPage.value * checkinPageSize
-  const length = Math.min(checkinPageSize, countedDays.value - offset)
+  const length = Math.min(checkinPageSize, calendarDays.value - offset)
   const end = shiftDay(countedEnd.value, -offset)
   const start = shiftDay(end, 1 - length)
   const firstColumn = (weekday(start) + 6) % 7 + 1
@@ -79,11 +85,13 @@ const checkinCalendar = computed(() => {
     const month = Number(date.slice(5, 7))
     const day = Number(date.slice(8, 10))
     const checked = checkedDates.value.has(date)
+    const eligible = habitEligibleOn(habit, date)
     return {
       date,
       checked,
+      eligible,
       label: index === 0 || day === 1 ? `${month}/${day}` : day,
-      description: `${date} ${checked ? '已打卡' : '未打卡'}`,
+      description: `${date} ${checked ? '已打卡' : eligible ? '未打卡' : '已停用'}`,
       startsWeek: (firstColumn + index - 1) % 7 === 0,
     }
   })
@@ -138,12 +146,12 @@ function setDate(field: 'start' | 'end', event: Event) {
       <label class="record-field">
         <span>查看项目</span>
         <select :value="selectedValue" @change="setItem">
-          <option v-if="!selectedItem" :value="selectedValue" disabled>{{ query.item ? '项目暂不可用' : '暂无可查看的项目' }}</option>
+          <option v-if="!selectedItem" :value="selectedValue" disabled>暂无可查看的项目</option>
           <optgroup v-if="activities.length" label="活动">
-            <option v-for="item in activities" :key="item.id" :value="itemValue('activity', item.id)">{{ item.name }}</option>
+            <option v-for="item in activities" :key="item.id" :value="itemValue('activity', item.id)">{{ item.name }}{{ item.archivedAt ? '（已停用）' : '' }}</option>
           </optgroup>
           <optgroup v-if="habits.length" label="每日打卡">
-            <option v-for="item in habits" :key="item.id" :value="itemValue('habit', item.id)">{{ item.name }}</option>
+            <option v-for="item in habits" :key="item.id" :value="itemValue('habit', item.id)">{{ item.name }}{{ item.archivedAt ? '（已停用）' : '' }}</option>
           </optgroup>
         </select>
       </label>
@@ -162,6 +170,7 @@ function setDate(field: 'start' | 'end', event: Event) {
       <p role="alert">{{ error }}</p>
       <button class="planner-button record-more" type="button" @click="emit('retry')">重试</button>
     </div>
+    <p v-else-if="!selectedItem" class="record-empty">暂无可查看的项目。</p>
     <div v-else class="record-results">
       <div class="record-summary" :class="{ 'record-habit-summary': !isActivity }" aria-live="polite">
         <template v-if="isActivity">
@@ -233,13 +242,14 @@ function setDate(field: 'start' | 'end', event: Event) {
                 <span class="record-visually-hidden">{{ day.description }}</span>
                 <span aria-hidden="true">{{ day.label }}</span>
               </time>
-              <span class="record-checkin-mark" aria-hidden="true">{{ day.checked ? '✓' : '–' }}</span>
+              <span class="record-checkin-mark" aria-hidden="true">{{ day.checked ? '✓' : day.eligible ? '–' : '休' }}</span>
             </li>
           </ol>
           <div class="record-calendar-footer">
             <div class="record-calendar-legend">
               <span><b class="record-checkin-key" data-checked="true" aria-hidden="true">✓</b>已打卡</span>
               <span><b class="record-checkin-key" aria-hidden="true">–</b>未打卡</span>
+              <span v-if="countedDays < calendarDays"><b class="record-checkin-key" aria-hidden="true">休</b>已停用</span>
             </div>
             <div v-if="checkinPageCount > 1" class="record-calendar-navigation" role="group" aria-label="切换打卡日期">
               <button

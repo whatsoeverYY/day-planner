@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
-import type { PlannerCatalog } from '../domain/catalog'
+import { habitEligibleOn, type PlannerCatalog } from '../domain/catalog.ts'
 import {
   isDateKey, monthDays, shiftDay, shiftMonth, todayInBeijing, validateEvent, weekDays,
   type DateRange, type EventDraft, type Habit, type PlannerData, type PlannerEvent,
@@ -18,12 +18,25 @@ export function usePlanner(
   const recordQuery = ref<RecordQuery>({
     kind: 'activity', item: 'practice', start: shiftDay(today.value, -6), end: today.value,
   })
+  watch(catalog, ({ activities, habits }) => {
+    if (!activities.length && !habits.length) return
+    const { kind, item } = recordQuery.value
+    if ((kind === 'activity' ? activities : habits).some((entry) => entry.id === item)) return
+    const nextKind = habits.length && (kind === 'habit' || !activities.length) ? 'habit' : 'activity'
+    const items = nextKind === 'habit' ? habits : activities
+    const next = items.find((entry) => !entry.archivedAt) ?? items[0]
+    recordQuery.value = { ...recordQuery.value, kind: nextKind, item: next.id }
+  }, { immediate: true })
   const calendarRange = computed<DateRange>(() => {
     const days = mode.value === 'month' ? monthDays(selected.value) : weekDays(selected.value)
     return { start: days[0], end: days[days.length - 1] }
   })
   const range = computed(() => {
-    if (mode.value === 'records') return recordQuery.value
+    if (mode.value === 'records') {
+      const { kind, item } = recordQuery.value
+      const items = kind === 'activity' ? catalog.value.activities : catalog.value.habits
+      return items.some((entry) => entry.id === item) ? recordQuery.value : null
+    }
     return calendarVisible.value ? calendarRange.value : null
   })
   const rangeKey = computed(() => JSON.stringify(range.value))
@@ -127,8 +140,8 @@ export function usePlanner(
     const currentEditor = editor.value
     if (!source || !currentEditor || saving.value) return
     editorError.value = draft ? validateEvent(draft) : ''
-    if (draft && !catalog.value.activities.some((item) => item.id === draft.activity)) {
-      editorError.value = '请选择已配置的活动类型。'
+    if (draft && !catalog.value.activities.some((item) => item.id === draft.activity && !item.archivedAt)) {
+      editorError.value = '请选择正在使用的活动类型。'
     }
     if (editorError.value) return
     saving.value = true
@@ -175,7 +188,7 @@ export function usePlanner(
     const date = selected.value
     const pendingKey = date + ':' + habit
     if (!source || !checkinsReady.value || date > today.value || pendingChecks.value.has(pendingKey)) return
-    if (!catalog.value.habits.some((item) => item.id === habit && item.startDate <= date)) return
+    if (!catalog.value.habits.some((item) => item.id === habit && !item.archivedAt && habitEligibleOn(item, date))) return
     writeError.value = ''
     const update = { date, habit, checked, token: Symbol() }
     pendingChecks.value.set(pendingKey, update)

@@ -1,3 +1,5 @@
+import { dayCount, shiftDay } from './planner.ts'
+
 export const ACTIVITY_TONES = {
   purple: '淡紫',
   blue: '淡蓝',
@@ -15,12 +17,15 @@ export interface ActivityDefinition {
   id: string
   name: string
   tone: ActivityTone
+  archivedAt?: string | null
 }
 
 export interface HabitDefinition {
   id: string
   name: string
   startDate: string
+  archivedAt?: string | null
+  pauses?: { from: string; to: string | null }[]
 }
 
 export interface PlannerCatalog {
@@ -31,6 +36,34 @@ export interface PlannerCatalog {
 export type CatalogChange =
   | { kind: 'activity'; id?: string; name: string; tone: ActivityTone }
   | { kind: 'habit'; id?: string; name: string }
+
+export type CatalogKind = CatalogChange['kind']
+export type CatalogAction = 'archive' | 'restore' | 'purge'
+export interface CatalogImpact {
+  events: number
+  futureEvents: number
+  checkins: number
+  challenges: number
+}
+
+export function habitEligibleOn(habit: HabitDefinition, date: string) {
+  return date >= habit.startDate &&
+    !habit.pauses?.some(({ from, to }) => date > from && (!to || date < to))
+}
+
+export function eligibleHabitDays(habit: HabitDefinition, start: string, end: string) {
+  const first = start < habit.startDate ? habit.startDate : start
+  if (first > end) return 0
+  let days = dayCount(first, end)
+  // The archive and restore dates were active for part of the day.
+  for (const { from, to } of habit.pauses ?? []) {
+    if (from >= end || (to && to <= first)) continue
+    const pausedStart = from < first ? first : shiftDay(from, 1)
+    const pausedEnd = !to || to > end ? end : shiftDay(to, -1)
+    if (pausedStart <= pausedEnd) days -= dayCount(pausedStart, pausedEnd)
+  }
+  return days
+}
 
 export function defaultCatalog(): PlannerCatalog {
   return {
