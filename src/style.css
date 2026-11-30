@@ -772,11 +772,9 @@ body {
   white-space: nowrap;
 }
 #app .month-dots { display: none; }
-#app .month-extra, #app .month-checks {
+#app .month-checks {
   font-size: 11px;
   color: var(--dp-sub);
-}
-#app .month-checks {
   margin-top: auto;
   white-space: nowrap;
 }

@@ -184,13 +184,12 @@ async function selectMonthDay(date: string) {
             <span class="month-date">{{ day.dayNumber }}</span>
             <span class="month-names">
               <span
-                v-for="event in day.events.slice(0, 2)"
+                v-for="event in day.events"
                 :key="event.id"
                 class="month-item"
                 :class="activityToneClass(event.activity)"
                 :title="eventDetails(event)"
               >{{ eventTitle(event) }}</span>
-              <span v-if="day.events.length > 2" class="month-extra">+{{ day.events.length - 2 }}</span>
             </span>
             <span class="month-dots" aria-hidden="true">
               <b v-for="tone in day.activityTones" :key="tone" class="tone-dot" :class="tone"></b>
