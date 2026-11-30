@@ -12,6 +12,7 @@ export interface TimeSelection {
 export interface EventDraft {
   date: string
   activity: Activity
+  note?: string
   start: number
   end: number
   workException: boolean

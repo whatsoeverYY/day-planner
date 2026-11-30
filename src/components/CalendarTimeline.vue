@@ -10,7 +10,8 @@ const props = defineProps<{
   mode: 'day' | 'week'
   selected: string
   days: readonly { date: string; events: PlannerEvent[] }[]
-  activityName: (id: Activity) => string
+  eventTitle: (event: PlannerEvent) => string
+  eventDetails: (event: PlannerEvent) => string
   activityToneClass: (id: Activity) => string
 }>()
 
@@ -174,10 +175,6 @@ watch([() => props.mode, () => props.selected, () => visibleHours.value.first, (
   focusSlots.value = {}
 })
 
-function eventLabel(event: PlannerEvent) {
-  return `${props.activityName(event.activity)}，${clock(event.start)}–${clock(event.end)}${event.workException ? '，工作时段例外' : ''}`
-}
-
 onBeforeUnmount(() => clearPointer())
 </script>
 
@@ -271,11 +268,11 @@ onBeforeUnmount(() => clearPointer())
           class="event-tile"
           :class="activityToneClass(event.activity)"
           :style="style"
-          :aria-label="eventLabel(event)"
-          :title="eventLabel(event)"
+          :aria-label="eventDetails(event)"
+          :title="eventDetails(event)"
           @click="emit('edit', event)"
         >
-          <span class="event-title">{{ activityName(event.activity) }}</span>
+          <span class="event-title">{{ eventTitle(event) }}</span>
           <span
             v-if="event.end - event.start >= 60"
             class="event-time"

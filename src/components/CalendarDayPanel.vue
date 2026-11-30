@@ -16,7 +16,8 @@ const props = defineProps<{
   today: string
   checkinsReady: boolean
   pendingHabits: Habit[]
-  activityName: (id: Activity) => string
+  eventTitle: (event: PlannerEvent) => string
+  eventDetails: (event: PlannerEvent) => string
   activityToneClass: (id: Activity) => string
 }>()
 
@@ -65,10 +66,11 @@ function toggleHabit(habit: Habit, event: Event) {
           type="button"
           class="agenda-item"
           :class="activityToneClass(event.activity)"
+          :title="eventDetails(event)"
           @click="emit('edit', event)"
         >
           <span>
-            <span class="agenda-name">{{ activityName(event.activity) }}</span>
+            <span class="agenda-name">{{ eventTitle(event) }}</span>
             <span class="agenda-time">{{ clock(event.start) }}–{{ clock(event.end) }}</span>
           </span>
           <span v-if="event.workException" class="agenda-exception">工作时段例外</span>
@@ -119,7 +121,17 @@ function toggleHabit(habit: Habit, event: Event) {
 </template>
 
 <style scoped>
-.agenda-name,
+.agenda-item,
+.agenda-item > span:first-child {
+  min-width: 0;
+}
+
+.agenda-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .habit-row > span {
   min-width: 0;
   overflow-wrap: anywhere;

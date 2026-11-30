@@ -1,7 +1,38 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createClient } from '@supabase/supabase-js'
 import { eligibleHabitDays, habitEligibleOn, type HabitDefinition } from '../src/domain/catalog.ts'
 import { monthDays, overlapsWork, shiftMonth, todayInBeijing, validateEvent, weekDays } from '../src/domain/planner.ts'
+import { cloudRepository } from '../src/repositories/plannerRepository.ts'
+
+test('cloud events save, read and clear the full note', async () => {
+  const event = {
+    id: 'practice-session', activity: 'practice', date: '2026-11-29',
+    start: 600, end: 660, workException: false, note: '复习上次的曲目\n练习第 3–5 小节',
+  }
+  let stored: Record<string, unknown> = {}
+  const client = createClient('https://planner.example', 'test', {
+    auth: { persistSession: false },
+    global: { fetch: async (input, init) => {
+      if (init?.method === 'POST') {
+        stored = JSON.parse(String(init.body))
+        return new Response(null, { status: 201 })
+      }
+      if (init?.method === 'PATCH') {
+        Object.assign(stored, JSON.parse(String(init.body)))
+        return Response.json({ id: event.id })
+      }
+      const columns = new URL(String(input)).searchParams.get('select')!.split(',')
+      return Response.json([Object.fromEntries(columns.map((column) => [column, stored[column]]))])
+    } },
+  })
+  const repository = cloudRepository(client, 'owner')
+  const query = { kind: 'activity' as const, item: event.activity, start: event.date, end: event.date }
+  await repository.saveEvent(event, false)
+  assert.deepEqual((await repository.read(query)).events, [event])
+  await repository.saveEvent({ ...event, note: '' }, true)
+  assert.equal((await repository.read(query)).events[0].note, '')
+})
 
 test('only positive intersections with Monday–Friday work windows need an exception', () => {
   const monday = '2026-11-09'

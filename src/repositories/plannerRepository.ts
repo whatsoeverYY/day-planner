@@ -84,6 +84,7 @@ interface EventRow {
   id: string
   event_date: string
   activity: PlannerEvent['activity']
+  note: string
   start_minute: number
   end_minute: number
   work_exception: boolean
@@ -115,7 +116,7 @@ export function cloudRepository(client: SupabaseClient, userId: string): Planner
       const eventRows = !selection || selection.kind === 'activity'
         ? collectRows<EventRow>((offset) => {
             let query = client.from('planner_events')
-              .select('id,event_date,activity,start_minute,end_minute,work_exception')
+              .select('id,event_date,activity,note,start_minute,end_minute,work_exception')
               .eq('user_id', userId)
               .gte('event_date', range.start)
               .lte('event_date', range.end)
@@ -140,6 +141,7 @@ export function cloudRepository(client: SupabaseClient, userId: string): Planner
           id: row.id,
           date: row.event_date,
           activity: row.activity,
+          note: row.note,
           start: row.start_minute,
           end: row.end_minute,
           workException: row.work_exception,
@@ -152,6 +154,7 @@ export function cloudRepository(client: SupabaseClient, userId: string): Planner
       const fields = {
         event_date: event.date,
         activity: event.activity,
+        note: event.note ?? '',
         start_minute: event.start,
         end_minute: event.end,
         work_exception: event.workException,

@@ -74,8 +74,13 @@ function dateNumber(date: string) {
   return Number(date.slice(-2))
 }
 
-function activityName(id: Activity) {
-  return activitiesById.value.get(id)?.name ?? '未命名活动'
+function eventTitle(event: PlannerEvent) {
+  const name = activitiesById.value.get(event.activity)?.name ?? '未命名活动'
+  return event.note ? `${name}(${event.note})` : name
+}
+
+function eventDetails(event: PlannerEvent) {
+  return `${eventTitle(event)}，${clock(event.start)}–${clock(event.end)}${event.workException ? '，工作时段例外' : ''}`
 }
 
 function activityToneClass(id: Activity) {
@@ -91,7 +96,7 @@ function describeDay(date: string) {
   const weekLabel = '周' + weekdays[weekday(date)]
   const showCheckCount = props.checkinsReady && date <= props.today && habits.length > 0
   const checkLabel = showCheckCount ? `，打卡 ${checkCount} 项，共 ${habits.length} 项` : ''
-  const eventLabel = events.length ? '，' + events.map((event) => activityName(event.activity)).join('、') : ''
+  const eventLabel = events.length ? '，' + events.map(eventTitle).join('、') : ''
   return {
     date,
     events,
@@ -183,7 +188,8 @@ async function selectMonthDay(date: string) {
                 :key="event.id"
                 class="month-item"
                 :class="activityToneClass(event.activity)"
-              >{{ activityName(event.activity) }}</span>
+                :title="eventDetails(event)"
+              >{{ eventTitle(event) }}</span>
               <span v-if="day.events.length > 2" class="month-extra">+{{ day.events.length - 2 }}</span>
             </span>
             <span class="month-dots" aria-hidden="true">
@@ -219,7 +225,8 @@ async function selectMonthDay(date: string) {
             :mode="mode"
             :selected="selected"
             :days="timelineDays"
-            :activity-name="activityName"
+            :event-title="eventTitle"
+            :event-details="eventDetails"
             :activity-tone-class="activityToneClass"
             @edit="emit('edit', $event)"
             @plan="emit('plan', $event)"
@@ -236,10 +243,11 @@ async function selectMonthDay(date: string) {
             >
               <span class="compact-date">{{ day.weekLabel }} {{ day.dayNumber }}</span>
               <span class="compact-items">
-                <span v-for="event in day.events" :key="event.id">
+                <span v-for="event in day.events" :key="event.id" :title="eventDetails(event)">
                   <b class="tone-dot" :class="activityToneClass(event.activity)" aria-hidden="true"></b>
                   <span class="compact-time">{{ clock(event.start) }}–{{ clock(event.end) }}</span>
-                  <span>{{ activityName(event.activity) }}{{ event.workException ? ' · 例外' : '' }}</span>
+                  <span class="compact-event-title">{{ eventTitle(event) }}</span>
+                  <span v-if="event.workException">· 例外</span>
                 </span>
                 <span v-if="!day.events.length" class="compact-time">暂无活动</span>
               </span>
@@ -264,7 +272,8 @@ async function selectMonthDay(date: string) {
       :today="today"
       :checkins-ready="checkinsReady"
       :pending-habits="pendingHabits"
-      :activity-name="activityName"
+      :event-title="eventTitle"
+      :event-details="eventDetails"
       :activity-tone-class="activityToneClass"
       @edit="emit('edit', $event)"
       @check="(habit, checked) => emit('check', habit, checked)"
@@ -273,9 +282,25 @@ async function selectMonthDay(date: string) {
 </template>
 
 <style scoped>
-.calendar-legend > span,
-.compact-items > span {
+.calendar-legend > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+#app .compact-items > span {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.compact-event-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact-time,
+.compact-event-title + span {
+  flex: none;
 }
 </style>

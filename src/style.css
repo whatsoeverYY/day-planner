@@ -38,12 +38,12 @@ body {
 #app *, #app *::before, #app *::after { box-sizing: border-box; }
 #app [hidden] { display: none !important; }
 #app :is(h1,h2,h3,p) { margin: 0; }
-#app :is(button,input,select) {
+#app :is(button,input,select,textarea) {
   font: inherit;
   color: inherit;
 }
 #app button { cursor: pointer; }
-#app :is(button,input,select):disabled { cursor: default; }
+#app :is(button,input,select,textarea):disabled { cursor: default; }
 #app :focus-visible {
   outline: 2px solid var(--dp-accent);
   outline-offset: 2px;
@@ -543,7 +543,7 @@ body {
   margin: 0;
   cursor: pointer;
 }
-#app :is(input[type=date],select) {
+#app :is(input[type=date],select,textarea) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -644,7 +644,7 @@ body {
 @media (pointer: coarse) {
   #app :is(.planner-button,.type-option,.exception-setting) { min-height: 44px; }
   #app .planner-button.icon-button { width: 44px; }
-  #app :is(input[type=date],select) {
+  #app :is(input[type=date],select,textarea) {
     min-height: 40px;
     font-size: 16px;
   }

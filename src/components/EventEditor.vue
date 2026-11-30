@@ -27,6 +27,7 @@ const originalType = computed(() => props.activities.find((item) => item.id === 
 const archived = computed(() => Boolean(originalType.value?.archivedAt))
 const date = ref(props.event?.date ?? props.selection?.date ?? props.date)
 const activity = ref<Activity>(props.event?.activity ?? activityOptions.value[0]?.id ?? '')
+const note = ref(props.event?.note ?? '')
 const start = ref(props.event?.start ?? props.selection?.start ?? 18 * 60)
 const end = ref(props.event?.end ?? props.selection?.end ?? 19 * 60)
 const allowWork = ref(props.event?.workException ?? false)
@@ -125,6 +126,7 @@ function save() {
   emit('save', {
     date: date.value,
     activity: activity.value,
+    note: note.value.trim(),
     start: start.value,
     end: end.value,
     workException: workConflict.value,
@@ -160,9 +162,15 @@ onBeforeUnmount(() => dialog.value?.close())
       <button type="button" class="planner-button icon-button" aria-label="关闭" :disabled="saving" @click="close">×</button>
     </header>
     <form :aria-busy="saving" @submit.prevent="save">
-      <p v-if="archived && event" class="form-message">
-        {{ clock(event.start) }}–{{ clock(event.end) }} · 活动类型已移入回收站
-      </p>
+      <template v-if="archived && event">
+        <p class="form-message">
+          {{ clock(event.start) }}–{{ clock(event.end) }} · 活动类型已移入回收站
+        </p>
+        <div v-if="event.note" class="form-group">
+          <span>备注</span>
+          <p class="archived-note">{{ event.note }}</p>
+        </div>
+      </template>
       <template v-else>
       <fieldset class="form-group" :disabled="saving">
         <legend>活动类型</legend>
@@ -204,6 +212,10 @@ onBeforeUnmount(() => dialog.value?.close())
       <label v-if="workday" class="exception-setting">
         <span><strong>本次允许占用工作时间</strong><small>09:30–11:30 / 13:00–18:00</small></span>
         <input v-model="allowWork" type="checkbox" name="exception" role="switch" :disabled="saving">
+      </label>
+      <label class="form-group">
+        <span>备注 <span class="optional-label">（选填）</span></span>
+        <textarea v-model="note" name="note" rows="2" :disabled="saving"></textarea>
       </label>
       <p class="form-message" :class="{ warning: !canSave || workConflict || eventConflict }" role="status">{{ messages.join(' ') }}</p>
       </template>
@@ -247,5 +259,18 @@ dialog.event-sheet::backdrop {
 .type-option span {
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.optional-label {
+  color: var(--dp-sub);
+}
+
+textarea {
+  resize: vertical;
+}
+
+.archived-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>
