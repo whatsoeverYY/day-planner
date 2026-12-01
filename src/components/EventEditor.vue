@@ -32,6 +32,7 @@ const start = ref(props.event?.start ?? props.selection?.start ?? 18 * 60)
 const end = ref(props.event?.end ?? props.selection?.end ?? 19 * 60)
 const allowWork = ref(props.event?.workException ?? false)
 const confirmingRemoval = ref(false)
+let pressedBackdrop = false
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const minutes = Array.from({ length: 60 }, (_, index) => index)
@@ -143,6 +144,21 @@ function close() {
   if (!props.saving) emit('close')
 }
 
+function isOnBackdrop(event: MouseEvent) {
+  const sheet = dialog.value
+  if (!sheet || event.target !== sheet) return false
+  const { left, right, top, bottom } = sheet.getBoundingClientRect()
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
+}
+
+function handlePointerDown(event: PointerEvent) {
+  pressedBackdrop = isOnBackdrop(event)
+}
+
+function closeOnBackdropClick(event: MouseEvent) {
+  if (pressedBackdrop && isOnBackdrop(event)) close()
+}
+
 onMounted(() => {
   dialog.value?.showModal()
   if (validDate.value) emit('dateChange', date.value)
@@ -151,7 +167,8 @@ onBeforeUnmount(() => dialog.value?.close())
 </script>
 
 <template>
-  <dialog ref="dialog" class="event-sheet" aria-labelledby="event-editor-heading" @cancel.prevent="close">
+  <dialog ref="dialog" class="event-sheet" aria-labelledby="event-editor-heading" @cancel.prevent="close"
+    @pointerdown="handlePointerDown" @click.self="closeOnBackdropClick">
     <header class="sheet-heading">
       <div>
         <h2 id="event-editor-heading">{{ archived ? originalType?.name : event ? '编辑活动' : '新增活动' }}</h2>
