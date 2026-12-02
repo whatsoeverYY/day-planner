@@ -1,3 +1,5 @@
+import type { ActivityTone } from './catalog.ts'
+
 export type Activity = string
 export type Habit = string
 export type CalendarMode = 'day' | 'week' | 'month'
@@ -40,6 +42,7 @@ export interface RecordQuery extends DateRange {
 export interface PlannerData {
   events: PlannerEvent[]
   checkins: Checkin[]
+  dayColors: Partial<Record<string, ActivityTone>>
 }
 
 export const WORK_BLOCKS = [[570, 690], [780, 1080]] as const

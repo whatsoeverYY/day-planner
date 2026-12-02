@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
-import { habitEligibleOn, type PlannerCatalog } from '../domain/catalog.ts'
+import { habitEligibleOn, type ActivityTone, type PlannerCatalog } from '../domain/catalog.ts'
 import {
   isDateKey, monthDays, shiftDay, shiftMonth, todayInBeijing, validateEvent, weekDays,
   type DateRange, type EventDraft, type Habit, type PlannerData, type PlannerEvent,
@@ -40,9 +40,9 @@ export function usePlanner(
     return calendarVisible.value ? calendarRange.value : null
   })
   const rangeKey = computed(() => JSON.stringify(range.value))
-  const data = ref<PlannerData>({ events: [], checkins: [] })
+  const data = ref<PlannerData>({ events: [], checkins: [], dayColors: {} })
   const loadedQuery = shallowRef<{ source: PlannerRepository; key: string } | null>(null)
-  const checkinsReady = computed(() =>
+  const calendarReady = computed(() =>
     calendarVisible.value && loadedQuery.value !== null &&
     loadedQuery.value.source === repository.value && loadedQuery.value.key === rangeKey.value,
   )
@@ -78,7 +78,7 @@ export function usePlanner(
 
   watch([repository, rangeKey], () => {
     loadedQuery.value = null
-    data.value = { events: [], checkins: [] }
+    data.value = { events: [], checkins: [], dayColors: {} }
     writeError.value = ''
     void refresh()
   }, { immediate: true })
@@ -187,7 +187,7 @@ export function usePlanner(
     const source = repository.value
     const date = selected.value
     const pendingKey = date + ':' + habit
-    if (!source || !checkinsReady.value || date > today.value || pendingChecks.value.has(pendingKey)) return
+    if (!source || !calendarReady.value || date > today.value || pendingChecks.value.has(pendingKey)) return
     if (!catalog.value.habits.some((item) => item.id === habit && !item.archivedAt && habitEligibleOn(item, date))) return
     writeError.value = ''
     const update = { date, habit, checked, token: Symbol() }
@@ -206,7 +206,43 @@ export function usePlanner(
     }
   }
 
-  watch(repository, () => pendingChecks.value.clear())
+  const pendingDayColors = ref(new Map<string, ActivityTone | null>())
+  const dayColorPending = computed(() => pendingDayColors.value.has(selected.value))
+  const shownDayColors = computed(() => {
+    const colors = { ...data.value.dayColors }
+    for (const [date, color] of pendingDayColors.value) {
+      if (color === null) delete colors[date]
+      else colors[date] = color
+    }
+    return colors
+  })
+
+  async function changeDayColor(color: ActivityTone | null) {
+    const source = repository.value
+    const date = selected.value
+    const pending = pendingDayColors.value
+    if (!source || !calendarReady.value || pending.has(date) || (data.value.dayColors[date] ?? null) === color) return
+    writeError.value = ''
+    pending.set(date, color)
+    const isCurrentWrite = () => source === repository.value && pending === pendingDayColors.value
+    try {
+      await source.setDayColor(date, color)
+      const { start, end } = calendarRange.value
+      if (!isCurrentWrite() || !calendarVisible.value || date < start || date > end) return
+      if (color === null) delete data.value.dayColors[date]
+      else data.value.dayColors[date] = color
+      void refresh(false)
+    } catch {
+      if (isCurrentWrite()) writeError.value = `${date} 的日期标记保存失败，请重试。`
+    } finally {
+      pending.delete(date)
+    }
+  }
+
+  watch(repository, () => {
+    pendingChecks.value.clear()
+    pendingDayColors.value = new Map()
+  })
 
   function updateToday() {
     today.value = todayInBeijing()
@@ -214,7 +250,8 @@ export function usePlanner(
 
   return {
     today, selected, mode, calendarVisible, recordQuery,
-    data, loading, readError, writeError, checkinsReady, pendingHabits, shownCheckins, checkinRevision,
+    data, loading, readError, writeError, calendarReady, pendingHabits, shownCheckins, checkinRevision,
+    shownDayColors, dayColorPending, changeDayColor,
     editor, editorEvents, editorError, saving,
     refresh, updateToday, selectDay, openDay, navigate,
     openEditor, planSelection, closeEditor, loadEditorDate, changeEvent, changeCheckin,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { Bookmark } from '@lucide/vue'
 import CalendarDayPanel from './CalendarDayPanel.vue'
 import CalendarTimeline from './CalendarTimeline.vue'
-import { habitEligibleOn, type ActivityDefinition, type HabitDefinition } from '../domain/catalog'
+import { ACTIVITY_TONES, habitEligibleOn, type ActivityDefinition, type ActivityTone, type HabitDefinition } from '../domain/catalog'
 import {
   clock,
   dayLabel,
@@ -12,6 +13,7 @@ import {
   type Activity,
   type Checkin,
   type Habit,
+  type PlannerData,
   type PlannerEvent,
   type TimeSelection,
 } from '../domain/planner'
@@ -24,7 +26,9 @@ const props = defineProps<{
   habits: HabitDefinition[]
   events: PlannerEvent[]
   checkins: Checkin[]
-  checkinsReady: boolean
+  calendarReady: boolean
+  dayColors: PlannerData['dayColors']
+  dayColorPending: boolean
   pendingHabits: Habit[]
 }>()
 
@@ -36,6 +40,7 @@ const emit = defineEmits<{
   edit: [event: PlannerEvent]
   plan: [selection: TimeSelection]
   check: [habit: Habit, checked: boolean]
+  mark: [tone: ActivityTone | null]
 }>()
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
@@ -94,11 +99,13 @@ function describeDay(date: string) {
   const checkCount = habits.filter((habit) => checks?.has(habit.id)).length
   const activityTones = [...new Set(events.map((event) => activityToneClass(event.activity)))]
   const weekLabel = '周' + weekdays[weekday(date)]
-  const showCheckCount = props.checkinsReady && date <= props.today && habits.length > 0
+  const showCheckCount = props.calendarReady && date <= props.today && habits.length > 0
+  const marker = props.dayColors[date]
   const checkLabel = showCheckCount ? `，打卡 ${checkCount} 项，共 ${habits.length} 项` : ''
   const eventLabel = events.length ? '，' + events.map(eventTitle).join('、') : ''
   return {
     date,
+    marker,
     events,
     habits,
     checks,
@@ -178,10 +185,14 @@ async function selectMonthDay(date: string) {
             :class="{ 'outside-month': day.date.slice(0, 7) !== selected.slice(0, 7) }"
             :aria-pressed="day.date === selected"
             :aria-current="day.date === today ? 'date' : undefined"
-            :aria-label="day.label"
+            :aria-label="day.marker ? day.label + '，' + ACTIVITY_TONES[day.marker] + '书签' : day.label"
             @click="selectMonthDay(day.date)"
           >
-            <span class="month-date">{{ day.dayNumber }}</span>
+            <span class="month-date-row">
+              <span class="month-date">{{ day.dayNumber }}</span>
+              <Bookmark v-if="day.marker" class="month-bookmark" :class="'tone-' + day.marker"
+                :size="13" fill="currentColor" aria-hidden="true" />
+            </span>
             <span class="month-names">
               <span
                 v-for="event in day.events"
@@ -269,18 +280,31 @@ async function selectMonthDay(date: string) {
       ref="dayPanel"
       :day="selectedDay"
       :today="today"
-      :checkins-ready="checkinsReady"
+      :calendar-ready="calendarReady"
+      :day-color-pending="dayColorPending"
       :pending-habits="pendingHabits"
       :event-title="eventTitle"
       :event-details="eventDetails"
       :activity-tone-class="activityToneClass"
       @edit="emit('edit', $event)"
       @check="(habit, checked) => emit('check', habit, checked)"
+      @mark="emit('mark', $event)"
     />
   </div>
 </template>
 
 <style scoped>
+.month-date-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.month-bookmark {
+  flex: none;
+  color: var(--activity-ink);
+}
+
 .calendar-legend > span {
   min-width: 0;
   overflow-wrap: anywhere;

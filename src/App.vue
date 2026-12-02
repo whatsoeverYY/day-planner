@@ -31,7 +31,8 @@ const repositories = computed(() => {
 const catalog = useCatalog(computed(() => repositories.value?.catalog ?? null))
 const {
   today, selected, mode, calendarVisible, recordQuery,
-  data, loading, readError, writeError, checkinsReady, pendingHabits, shownCheckins, checkinRevision,
+  data, loading, readError, writeError, calendarReady, pendingHabits, shownCheckins, checkinRevision,
+  shownDayColors, dayColorPending, changeDayColor,
   editor, editorEvents, editorError, saving,
   refresh, updateToday, selectDay, openDay, navigate,
   openEditor, planSelection, closeEditor, loadEditorDate, changeEvent, changeCheckin,
@@ -129,7 +130,8 @@ onUnmounted(() => {
         :get-impact="catalog.getImpact" :change-state="catalog.changeState"
         :mutation-error="catalog.mutationError.value" @save="catalog.save" @retry="catalog.refresh()" />
       <CalendarView v-else :mode="mode" :selected="selected" :today="today"
-        :events="data.events" :checkins="shownCheckins" :checkins-ready="checkinsReady" :pending-habits="pendingHabits"
+        :events="data.events" :checkins="shownCheckins" :calendar-ready="calendarReady" :pending-habits="pendingHabits"
+        :day-colors="shownDayColors" :day-color-pending="dayColorPending" @mark="changeDayColor"
         :activities="catalog.data.value.activities" :habits="catalog.data.value.habits"
         @select="selectDay" @open-day="openDay" @navigate="navigate" @today="selectDay(today)"
         @edit="openEditor" @plan="planSelection" @check="changeCheckin" />

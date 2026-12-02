@@ -32,6 +32,26 @@ function event(id: string, date: string, start: number, activity = 'piano') {
   return { id, date, start, end: start + 30, activity, workException: false }
 }
 
+test('day colors round-trip on an older local calendar and stay independent of events', async (t) => {
+  const storage = setup(t)
+  const existing = event('practice', start, 0)
+  storage.setItem('day-planner.state.v2', JSON.stringify({
+    catalog: defaultCatalog(),
+    planner: { events: [existing], checkins: [] },
+    challenges: { challenges: [], checkins: [] },
+  }))
+  const day = { start, end: start }
+  assert.deepEqual((await planner.read(day)).dayColors, {})
+  await planner.setDayColor(start, 'teal')
+  await planner.setDayColor('2026-11-26', 'blue')
+  assert.deepEqual((await planner.read(day)).dayColors, { [start]: 'teal' })
+  await planner.setDayColor(start, 'orange')
+  assert.deepEqual((await planner.read(range)).dayColors, { [start]: 'orange', '2026-11-26': 'blue' })
+  await planner.setDayColor(start, null)
+  assert.deepEqual(await planner.read(day), { events: [existing], checkins: [], dayColors: {} })
+  assert.deepEqual((await planner.read(range)).dayColors, { '2026-11-26': 'blue' })
+})
+
 test('archiving removes only unstarted events in Beijing time, including later today', async (t) => {
   const storage = setup(t)
   storage.setItem('day-planner.catalog.v1', JSON.stringify(defaultCatalog()))

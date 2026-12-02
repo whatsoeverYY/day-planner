@@ -5,6 +5,36 @@ import { eligibleHabitDays, habitEligibleOn, type HabitDefinition } from '../src
 import { monthDays, overlapsWork, shiftMonth, todayInBeijing, validateEvent, weekDays } from '../src/domain/planner.ts'
 import { cloudRepository } from '../src/repositories/plannerRepository.ts'
 
+test('cloud day colors use the owner and date for reads, replacement and reset', async () => {
+  const day = '2026-12-01'
+  const requests: { url: URL; method: string; body?: unknown }[] = []
+  const client = createClient('https://planner.example', 'test', {
+    auth: { persistSession: false },
+    global: { fetch: async (input, init) => {
+      const url = new URL(String(input))
+      if (!url.pathname.endsWith('/planner_day_colors')) return Response.json([])
+      requests.push({ url, method: init!.method!, body: init?.body && JSON.parse(String(init.body)) })
+      if (init?.method === 'GET') return Response.json([{ day_date: day, tone: 'orange' }])
+      return new Response(null, { status: 204 })
+    } },
+  })
+  const repo = cloudRepository(client, 'owner')
+  await repo.setDayColor(day, 'orange')
+  assert.equal(requests[0].method, 'POST')
+  assert.equal(requests[0].url.searchParams.get('on_conflict'), 'user_id,day_date')
+  assert.deepEqual(requests[0].body, { user_id: 'owner', day_date: day, tone: 'orange' })
+  const range = { start: day, end: '2026-12-31' }
+  assert.deepEqual((await repo.read(range)).dayColors, { [day]: 'orange' })
+  assert.equal(requests[1].url.searchParams.get('user_id'), 'eq.owner')
+  assert.deepEqual(requests[1].url.searchParams.getAll('day_date'), ['gte.' + day, 'lte.' + range.end])
+  await repo.setDayColor(day, null)
+  assert.equal(requests[2].method, 'DELETE')
+  assert.equal(requests[2].url.searchParams.get('user_id'), 'eq.owner')
+  assert.equal(requests[2].url.searchParams.get('day_date'), 'eq.' + day)
+  await repo.read({ ...range, kind: 'habit', item: 'reading' })
+  assert.equal(requests.length, 3)
+})
+
 test('cloud events save, read and clear the full note', async () => {
   const event = {
     id: 'practice-session', activity: 'practice', date: '2026-11-29',

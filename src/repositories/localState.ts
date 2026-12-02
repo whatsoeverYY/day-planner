@@ -23,7 +23,7 @@ function readLegacy<T>(key: string, fallback: T): T {
 export function readLocalState(stored = localStorage.getItem(key)): LocalState {
   const state: LocalState = stored === null ? {
     catalog: readLegacy(legacy.catalog, defaultCatalog()),
-    planner: readLegacy(legacy.planner, { events: [], checkins: [] }),
+    planner: readLegacy(legacy.planner, { events: [], checkins: [], dayColors: {} }),
     challenges: readLegacy(legacy.challenges, { challenges: [], checkins: [] }),
   } : JSON.parse(stored)
   if (!Array.isArray(state?.catalog?.activities) || !Array.isArray(state.catalog.habits) ||
@@ -31,6 +31,8 @@ export function readLocalState(stored = localStorage.getItem(key)): LocalState {
       !Array.isArray(state.challenges?.challenges) || !Array.isArray(state.challenges.checkins)) {
     throw new Error('无法读取本机的日程数据。')
   }
+  // Older local calendars contain only events and check-ins.
+  state.planner.dayColors ??= {}
   return state
 }
 

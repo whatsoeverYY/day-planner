@@ -10,7 +10,7 @@ import {
   type PlannerEvent,
   type RecordQuery,
 } from '../domain/planner.ts'
-import { habitEligibleOn } from '../domain/catalog.ts'
+import { habitEligibleOn, isActivityTone, type ActivityTone } from '../domain/catalog.ts'
 import { readLocalState, updateLocalState } from './localState.ts'
 
 export interface PlannerRepository {
@@ -18,6 +18,7 @@ export interface PlannerRepository {
   saveEvent(event: PlannerEvent, editing: boolean): Promise<void>
   deleteEvent(id: string): Promise<void>
   setCheckin(date: string, habit: Habit, checked: boolean): Promise<void>
+  setDayColor(date: string, tone: ActivityTone | null): Promise<void>
 }
 
 const pageSize = 500
@@ -36,6 +37,11 @@ function validateCheckin(date: string) {
   if (date > todayInBeijing()) throw new Error('到当天后可以打卡。')
 }
 
+function validateDayColor(date: string, tone: ActivityTone | null) {
+  if (!isDateKey(date)) throw new Error('请选择有效日期。')
+  if (tone !== null && !isActivityTone(tone)) throw new Error('请选择有效的日期颜色。')
+}
+
 export const localRepository: PlannerRepository = {
   async read(range) {
     const data = readLocalState().planner
@@ -46,6 +52,9 @@ export const localRepository: PlannerRepository = {
       ),
       checkins: data.checkins.filter((checkin) =>
         inRange(checkin.date, range) && (!query || (query.kind === 'habit' && checkin.habit === query.item)),
+      ),
+      dayColors: query ? {} : Object.fromEntries(
+        Object.entries(data.dayColors).filter(([date]) => inRange(date, range)),
       ),
     }
   },
@@ -76,6 +85,13 @@ export const localRepository: PlannerRepository = {
       }
       planner.checkins = planner.checkins.filter((row) => row.date !== date || row.habit !== habit)
       if (checked) planner.checkins.push({ date, habit })
+    })
+  },
+  async setDayColor(date, tone) {
+    validateDayColor(date, tone)
+    await updateLocalState(({ planner }) => {
+      if (tone === null) delete planner.dayColors[date]
+      else planner.dayColors[date] = tone
     })
   },
 }
@@ -135,7 +151,12 @@ export function cloudRepository(client: SupabaseClient, userId: string): Planner
             return query.order('checkin_date').order('habit').range(offset, offset + pageSize - 1)
           })
         : []
-      const [events, checkins] = await Promise.all([eventRows, checkinRows])
+      const colorRows = selection ? [] : collectRows<{ day_date: string; tone: ActivityTone }>((offset) =>
+        client.from('planner_day_colors').select('day_date,tone')
+          .eq('user_id', userId).gte('day_date', range.start).lte('day_date', range.end)
+          .order('day_date').range(offset, offset + pageSize - 1),
+      )
+      const [events, checkins, colors] = await Promise.all([eventRows, checkinRows, colorRows])
       return {
         events: events.map((row) => ({
           id: row.id,
@@ -147,6 +168,7 @@ export function cloudRepository(client: SupabaseClient, userId: string): Planner
           workException: row.work_exception,
         })),
         checkins: checkins.map((row) => ({ date: row.checkin_date, habit: row.habit })),
+        dayColors: Object.fromEntries(colors.map((row) => [row.day_date, row.tone])),
       }
     },
     async saveEvent(event, editing) {
@@ -188,6 +210,14 @@ export function cloudRepository(client: SupabaseClient, userId: string): Planner
             ignoreDuplicates: true,
           })
         : await table.delete().eq('user_id', userId).eq('checkin_date', date).eq('habit', habit)
+      if (error) throw error
+    },
+    async setDayColor(date, tone) {
+      validateDayColor(date, tone)
+      const table = client.from('planner_day_colors')
+      const { error } = tone === null
+        ? await table.delete().eq('user_id', userId).eq('day_date', date)
+        : await table.upsert({ user_id: userId, day_date: date, tone }, { onConflict: 'user_id,day_date' })
       if (error) throw error
     },
   }

@@ -2,6 +2,8 @@
 
 用墨绿周历规划钢琴课、钢琴练习和无氧训练，记录每天的 6000 步与阅读。桌面可以直接看整周的时间轴，手机按日期浏览活动。日历支持当天、周和月，单项记录支持近 7 天、近 30 天或自选起止日期。
 
+选中日期后，点日期标题旁的「标记」可选一种颜色，月历会在当天格子的右上角显示小书签。再次点开可换色，选「无标记」可清除。
+
 在周历时间轴点一个时间格，或沿同一天拖选多个 30 分钟格，即可打开预填时段的新增活动表单。每次活动都可单独填写备注，日历上显示为「钢琴课(带乐谱)」。较长的内容会显示省略号，悬停可查看全文。手机可在「当天」点开活动查看备注，也可展开「按时间规划」。
 
 新建「挑战」时，从「配置」中已有的打卡项目里选择一项，再设置开始日期和目标连续天数。挑战标题使用创建时的项目名称。从开始日期起，该项目的日常打卡会自动计入挑战，补打或撤销后也会重新计算。漏一天后从下一次打卡重新累计，任意一段连续打卡达到目标即达成挑战。旧版手动挑战使用各自的打卡记录。
@@ -27,7 +29,7 @@ npm run dev
 
 ## 配置 Supabase
 
-1. 创建一个 [Supabase 项目](https://supabase.com/dashboard/projects)。在 SQL Editor 依次执行[基础迁移](supabase/migrations/20261110000000_create_planner.sql)、[挑战迁移](supabase/migrations/20261110010000_create_challenges.sql)、[配置迁移](supabase/migrations/20261110020000_create_item_catalog.sql)、[配色迁移](supabase/migrations/20261110030000_expand_activity_tones.sql)、[挑战关联迁移](supabase/migrations/20261110040000_link_challenges_to_habits.sql)、[回收站迁移](supabase/migrations/20261125000000_catalog_recycle_bin.sql)和[活动备注迁移](supabase/migrations/20261130000000_add_event_note.sql)。已有项目按顺序补跑尚未执行的迁移。配置迁移沿用已有活动与打卡 ID。
+1. 创建一个 [Supabase 项目](https://supabase.com/dashboard/projects)。在 SQL Editor 依次执行[基础迁移](supabase/migrations/20261110000000_create_planner.sql)、[挑战迁移](supabase/migrations/20261110010000_create_challenges.sql)、[配置迁移](supabase/migrations/20261110020000_create_item_catalog.sql)、[配色迁移](supabase/migrations/20261110030000_expand_activity_tones.sql)、[挑战关联迁移](supabase/migrations/20261110040000_link_challenges_to_habits.sql)、[回收站迁移](supabase/migrations/20261125000000_catalog_recycle_bin.sql)、[活动备注迁移](supabase/migrations/20261130000000_add_event_note.sql)和[日期标记迁移](supabase/migrations/20261202000000_create_day_colors.sql)。已有项目按顺序补跑尚未执行的迁移。配置迁移沿用已有活动与打卡 ID。
 2. 在 [GitHub OAuth Apps](https://github.com/settings/developers) 新建 OAuth App。Homepage URL 填将使用的站点地址，例如 `https://<你的用户名>.github.io/day-planner/`。Authorization callback URL 填 Supabase 的 GitHub provider 页面给出的地址，通常是 `https://<project-ref>.supabase.co/auth/v1/callback`。
 3. 在 Supabase 的 **Authentication → Sign In / Providers** 启用 GitHub，填 Client ID 和 Client Secret。Client Secret 只保存在 Supabase。个人项目保留 GitHub 登录，关闭其他登录方式和匿名登录。
 4. 在 **Authentication → URL Configuration** 将 Site URL 设为 GitHub Pages 站点地址。把带结尾斜杠的站点地址和实际用于本机调试的地址加入 Redirect URLs，例如 `http://localhost:5173/`。如果终端实际使用 `127.0.0.1` 或不同端口，也把那个完整地址加进去。
