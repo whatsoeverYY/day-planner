@@ -23,7 +23,7 @@ const emit = defineEmits<{
 
 type Item = ActivityDefinition | HabitDefinition
 type Kind = CatalogKind
-type Editor = { kind: Kind; id?: string; name: string; tone: ActivityTone }
+type Editor = { kind: Kind; id?: string; name: string; tone: ActivityTone; showDuration: boolean }
 
 const sections = computed(() => [
   { kind: 'activity' as const, title: '活动类型', items: props.catalog.activities.filter((item) => !item.archivedAt) },
@@ -103,6 +103,7 @@ async function openEditor(kind: Kind, event: MouseEvent, item?: Item) {
     id: item?.id,
     name: item?.name ?? '',
     tone: item && 'tone' in item ? item.tone : 'purple',
+    showDuration: item && 'tone' in item ? item.showDuration : false,
   }
   await nextTick()
   nameInputs.value[0]?.focus()
@@ -118,7 +119,8 @@ async function closeEditor() {
 
 function matches(item: Item, change: CatalogChange) {
   return item.name === change.name &&
-    (change.kind === 'habit' || ('tone' in item && item.tone === change.tone))
+    (change.kind === 'habit' || ('tone' in item && item.tone === change.tone &&
+      item.showDuration === change.showDuration))
 }
 
 function save() {
@@ -132,14 +134,14 @@ function save() {
   }
   formError.value = ''
   const change: CatalogChange = current.kind === 'activity'
-    ? { kind: 'activity', id: current.id, name, tone: current.tone }
+    ? { kind: 'activity', id: current.id, name, tone: current.tone, showDuration: current.showDuration }
     : { kind: 'habit', id: current.id, name }
   const items = itemsFor(change.kind)
   if (items.some((item) => item.id === change.id && matches(item, change))) {
     void closeEditor()
     return
   }
-  pendingSave.value = { change, existing: new Set(items.map((item) => item.id)) }
+  pendingSave.value = { change, existing: pendingSave.value?.existing ?? new Set(items.map((item) => item.id)) }
   emit('save', change)
 }
 
@@ -236,6 +238,14 @@ watch([() => props.catalog, () => props.busy], () => {
               <option v-for="(label, tone) in ACTIVITY_TONES" :key="tone" :value="tone">{{ label }}</option>
             </select>
           </label>
+          <label v-if="editor.kind === 'activity'" class="duration-option">
+            <span>
+              <strong id="duration-label">显示时长</strong>
+              <span id="duration-help" class="catalog-note">在月历和当天日程中显示此类活动的时长。</span>
+            </span>
+            <input v-model="editor.showDuration" type="checkbox" role="switch" :disabled="busy"
+              aria-labelledby="duration-label" aria-describedby="duration-help">
+          </label>
           <p v-if="formError || (pendingSave && mutationError)" class="catalog-error" role="alert">
             {{ formError || mutationError }}
           </p>
@@ -322,6 +332,58 @@ watch([() => props.catalog, () => props.busy], () => {
 
 .catalog-form {
   background: var(--dp-bg);
+}
+
+.duration-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 10px;
+  border-block: 1px solid var(--dp-line);
+  cursor: pointer;
+}
+
+.duration-option strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.duration-option input {
+  appearance: none;
+  flex: 0 0 35px;
+  height: 21px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: light-dark(#78867b, #718278);
+  cursor: pointer;
+}
+
+.duration-option input::after {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.duration-option input:checked {
+  background: var(--dp-accent);
+}
+
+.duration-option input:checked::after {
+  transform: translateX(14px);
+  background: var(--dp-on-accent);
+}
+
+@media (forced-colors: active) {
+  .duration-option input { appearance: auto; }
+  .duration-option input::after { display: none; }
 }
 
 .catalog-actions {

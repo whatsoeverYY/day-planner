@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { Bookmark, BookmarkX, BookOpen, CircleCheck, Footprints } from '@lucide/vue'
 import { ACTIVITY_TONES, type ActivityTone, type HabitDefinition } from '../domain/catalog'
-import { WORK_BLOCKS, clock, dayLabel, isWorkday, type Activity, type Habit, type PlannerEvent } from '../domain/planner'
+import { WORK_BLOCKS, clock, dayLabel, durationLabel, isWorkday, type Activity, type Habit, type PlannerEvent } from '../domain/planner'
 
 const props = defineProps<{
   day: {
@@ -20,6 +20,7 @@ const props = defineProps<{
   pendingHabits: Habit[]
   eventTitle: (event: PlannerEvent) => string
   eventDetails: (event: PlannerEvent) => string
+  showsDuration: (id: Activity) => boolean
   activityToneClass: (id: Activity) => string
 }>()
 
@@ -110,11 +111,14 @@ function toggleHabit(habit: Habit, event: Event) {
           :title="eventDetails(event)"
           @click="emit('edit', event)"
         >
-          <span>
+          <span class="agenda-title-row">
             <span class="agenda-name">{{ eventTitle(event) }}</span>
-            <span class="agenda-time">{{ clock(event.start) }}–{{ clock(event.end) }}</span>
+            <span v-if="event.workException" class="agenda-exception">工作时段例外</span>
           </span>
-          <span v-if="event.workException" class="agenda-exception">工作时段例外</span>
+          <span class="agenda-meta">
+            <span class="agenda-time">{{ clock(event.start) }}–{{ clock(event.end) }}</span>
+            <span v-if="showsDuration(event.activity)" class="agenda-duration">{{ durationLabel(event.end - event.start) }}</span>
+          </span>
         </button>
         <p v-if="!day.events.length" class="empty-agenda">这一天还没有活动</p>
       </div>
@@ -208,12 +212,8 @@ function toggleHabit(habit: Habit, event: Event) {
   border-color: var(--dp-accent);
 }
 
-.agenda-item,
-.agenda-item > span:first-child {
-  min-width: 0;
-}
-
 .agenda-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -368,11 +368,9 @@ body {
   gap: 6px;
 }
 #app .agenda-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
-  gap: 5px;
   text-align: left;
   padding: 6px 8px;
   min-height: 43px;
@@ -382,6 +380,21 @@ body {
   border-radius: 7px;
 }
 #app .agenda-item:hover { filter: saturate(1.35); }
+#app :is(.agenda-title-row,.agenda-meta) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 6px;
+}
+#app .agenda-meta { flex-wrap: wrap; }
+#app :is(.agenda-duration,.month-duration) {
+  flex: none;
+  margin-inline-start: auto;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--activity-ink) 68%, var(--dp-ink));
+  font-weight: 600;
+}
+#app .agenda-duration { font-size: 11px; }
 #app .agenda-item .agenda-name {
   display: block;
   font-size: 13px;
@@ -759,18 +772,25 @@ body {
 }
 #app .month-names {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 #app .month-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   padding: 0 3px;
   border-left: 2px solid var(--activity-ink);
   border-radius: 3px;
   background: var(--activity-bg);
   font-size: 11px;
+}
+#app .month-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#app .month-duration { font-size: 10px; }
 #app .month-dots { display: none; }
 #app .month-checks {
   font-size: 11px;
@@ -795,6 +815,24 @@ body {
     padding: 3px;
   }
   #app .month-names { display: none; }
+  #app .month-names:has(.month-duration) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 3px;
+  }
+  #app .month-names:has(.month-duration) + .month-dots,
+  #app .month-name { display: none; }
+  #app .month-item { padding: 0 1px; border-left-width: 1px; }
+  #app .month-item:not(:has(.month-duration)) {
+    width: 5px;
+    height: 5px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--activity-ink);
+  }
+  #app .month-duration { font-size: 9px; }
   #app .month-dots {
     display: flex;
     align-items: center;

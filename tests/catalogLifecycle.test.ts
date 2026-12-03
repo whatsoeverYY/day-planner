@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
+import { createClient } from '@supabase/supabase-js'
 import { defaultCatalog } from '../src/domain/catalog.ts'
-import { localCatalogRepository as catalog } from '../src/repositories/catalogRepository.ts'
+import { cloudCatalogRepository, localCatalogRepository as catalog } from '../src/repositories/catalogRepository.ts'
 import { localChallengeRepository as challenges } from '../src/repositories/challengeRepository.ts'
 import { localRepository as planner } from '../src/repositories/plannerRepository.ts'
 
@@ -31,6 +32,51 @@ function setup(t: TestContext) {
 function event(id: string, date: string, start: number, activity = 'piano') {
   return { id, date, start, end: start + 30, activity, workException: false }
 }
+
+test('legacy activity durations default to hidden and the preference survives edits and restoration', async (t) => {
+  const storage = setup(t)
+  storage.setItem('day-planner.catalog.v1', JSON.stringify({
+    activities: [{ id: 'piano', name: '钢琴课', tone: 'purple' }], habits: [],
+  }))
+  const [piano] = (await catalog.read()).activities
+  assert.equal(piano.showDuration, false)
+  await catalog.saveActivity({ ...piano, showDuration: true }, true)
+  assert.equal((await catalog.read()).activities[0].showDuration, true)
+  await catalog.changeState('activity', piano.id, 'archive', await catalog.impact('activity', piano.id))
+  await catalog.changeState('activity', piano.id, 'restore')
+  assert.equal((await catalog.read()).activities[0].showDuration, true)
+  await catalog.saveActivity({ ...piano, showDuration: false }, true)
+  assert.equal((await catalog.read()).activities[0].showDuration, false)
+})
+
+test('cloud activity duration preferences round-trip through create, read and update', async () => {
+  const activity = { id: 'lesson', name: '课程', tone: 'blue' as const, showDuration: true }
+  let stored: Record<string, unknown> = {}
+  const client = createClient('https://planner.example', 'test', {
+    auth: { persistSession: false },
+    global: { fetch: async (input, init) => {
+      const url = new URL(String(input))
+      if (!url.pathname.endsWith('/planner_activity_types')) return Response.json([])
+      if (init?.method === 'POST') {
+        stored = { ...JSON.parse(String(init.body)), created_at: start, archived_at: null }
+        return new Response(null, { status: 201 })
+      }
+      if (init?.method === 'PATCH') {
+        Object.assign(stored, JSON.parse(String(init.body)))
+        return Response.json({ id: activity.id })
+      }
+      if (url.searchParams.has('id')) return Response.json([])
+      const columns = url.searchParams.get('select')!.split(',')
+      return Response.json([Object.fromEntries(columns.map((key) => [key, stored[key]]))])
+    } },
+  })
+  const repo = cloudCatalogRepository(client, 'owner')
+  await repo.saveActivity(activity, false)
+  assert.equal(stored.show_duration, true)
+  assert.deepEqual((await repo.read()).activities, [{ ...activity, archivedAt: null }])
+  await repo.saveActivity({ ...activity, showDuration: false }, true)
+  assert.equal((await repo.read()).activities[0].showDuration, false)
+})
 
 test('day colors round-trip on an older local calendar and stay independent of events', async (t) => {
   const storage = setup(t)

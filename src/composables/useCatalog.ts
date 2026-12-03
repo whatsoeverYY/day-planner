@@ -6,7 +6,7 @@ import {
 import { todayInBeijing } from '../domain/planner.ts'
 import type { CatalogRepository } from '../repositories/catalogRepository'
 
-const migrationRequired = '请先在 Supabase 中运行最新的项目配置和回收站迁移。'
+const migrationRequired = '请先在 Supabase 中运行本项目尚未执行的数据库迁移。'
 
 function missingMigration(error: unknown) {
   return !!error && typeof error === 'object' && 'code' in error &&
@@ -66,7 +66,8 @@ export function useCatalog(repository: Ref<CatalogRepository | null>) {
     const name = change.name.trim()
     const editing = Boolean(change.id)
     const samePending = pending?.change.kind === change.kind && pending.change.name === name &&
-      (change.kind === 'habit' || (pending.change.kind === 'activity' && pending.change.tone === change.tone))
+      (change.kind === 'habit' || (pending.change.kind === 'activity' && pending.change.tone === change.tone &&
+        pending.change.showDuration === change.showDuration))
     const proposal = !editing && samePending && pending
       ? pending
       : { change: { ...change, name }, id: change.id ?? crypto.randomUUID(), startDate: todayInBeijing() }
@@ -74,7 +75,7 @@ export function useCatalog(repository: Ref<CatalogRepository | null>) {
     busy.value = true
     try {
       if (change.kind === 'activity') {
-        const activity = { id: proposal.id, name, tone: change.tone }
+        const activity = { id: proposal.id, name, tone: change.tone, showDuration: change.showDuration }
         await source.saveActivity(activity, editing)
         if (source !== repository.value) return
         const activities = data.value.activities

@@ -7,6 +7,7 @@ import { ACTIVITY_TONES, habitEligibleOn, type ActivityDefinition, type Activity
 import {
   clock,
   dayLabel,
+  durationLabel,
   monthDays,
   weekDays,
   weekday,
@@ -84,8 +85,17 @@ function eventTitle(event: PlannerEvent) {
   return event.note ? `${name}(${event.note})` : name
 }
 
+function showsDuration(activity: Activity) {
+  return activitiesById.value.get(activity)?.showDuration === true
+}
+
+function eventSummary(event: PlannerEvent) {
+  const title = eventTitle(event)
+  return showsDuration(event.activity) ? `${title}，${durationLabel(event.end - event.start)}` : title
+}
+
 function eventDetails(event: PlannerEvent) {
-  return `${eventTitle(event)}，${clock(event.start)}–${clock(event.end)}${event.workException ? '，工作时段例外' : ''}`
+  return `${eventSummary(event)}，${clock(event.start)}–${clock(event.end)}${event.workException ? '，工作时段例外' : ''}`
 }
 
 function activityToneClass(id: Activity) {
@@ -102,7 +112,7 @@ function describeDay(date: string) {
   const showCheckCount = props.calendarReady && date <= props.today && habits.length > 0
   const marker = props.dayColors[date]
   const checkLabel = showCheckCount ? `，打卡 ${checkCount} 项，共 ${habits.length} 项` : ''
-  const eventLabel = events.length ? '，' + events.map(eventTitle).join('、') : ''
+  const eventLabel = events.length ? '，' + events.map(eventSummary).join('、') : ''
   return {
     date,
     marker,
@@ -200,7 +210,10 @@ async function selectMonthDay(date: string) {
                 class="month-item"
                 :class="activityToneClass(event.activity)"
                 :title="eventDetails(event)"
-              >{{ eventTitle(event) }}</span>
+              >
+                <span class="month-name">{{ eventTitle(event) }}</span>
+                <span v-if="showsDuration(event.activity)" class="month-duration">{{ event.end - event.start }}分</span>
+              </span>
             </span>
             <span class="month-dots" aria-hidden="true">
               <b v-for="tone in day.activityTones" :key="tone" class="tone-dot" :class="tone"></b>
@@ -285,6 +298,7 @@ async function selectMonthDay(date: string) {
       :pending-habits="pendingHabits"
       :event-title="eventTitle"
       :event-details="eventDetails"
+      :shows-duration="showsDuration"
       :activity-tone-class="activityToneClass"
       @edit="emit('edit', $event)"
       @check="(habit, checked) => emit('check', habit, checked)"

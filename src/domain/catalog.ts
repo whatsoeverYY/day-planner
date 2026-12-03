@@ -17,6 +17,7 @@ export interface ActivityDefinition {
   id: string
   name: string
   tone: ActivityTone
+  showDuration: boolean
   archivedAt?: string | null
 }
 
@@ -34,7 +35,7 @@ export interface PlannerCatalog {
 }
 
 export type CatalogChange =
-  | { kind: 'activity'; id?: string; name: string; tone: ActivityTone }
+  | { kind: 'activity'; id?: string; name: string; tone: ActivityTone; showDuration: boolean }
   | { kind: 'habit'; id?: string; name: string }
 
 export type CatalogKind = CatalogChange['kind']
@@ -68,9 +69,9 @@ export function eligibleHabitDays(habit: HabitDefinition, start: string, end: st
 export function defaultCatalog(): PlannerCatalog {
   return {
     activities: [
-      { id: 'piano', name: '钢琴课', tone: 'purple' },
-      { id: 'practice', name: '钢琴练习', tone: 'blue' },
-      { id: 'strength', name: '无氧训练', tone: 'orange' },
+      { id: 'piano', name: '钢琴课', tone: 'purple', showDuration: false },
+      { id: 'practice', name: '钢琴练习', tone: 'blue', showDuration: false },
+      { id: 'strength', name: '无氧训练', tone: 'orange', showDuration: false },
     ],
     habits: [
       { id: 'steps', name: '6000 步', startDate: '0001-01-01' },

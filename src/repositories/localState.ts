@@ -33,6 +33,7 @@ export function readLocalState(stored = localStorage.getItem(key)): LocalState {
   }
   // Older local calendars contain only events and check-ins.
   state.planner.dayColors ??= {}
+  for (const activity of state.catalog.activities) activity.showDuration ??= false
   return state
 }
 

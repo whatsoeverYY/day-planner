@@ -84,11 +84,10 @@ export const localCatalogRepository: CatalogRepository = {
   async read() {
     return readLocalState().catalog
   },
-  async saveActivity(definition, editing) {
-    const name = validatedName(definition.name)
-    const tone = validatedTone(definition.tone)
+  async saveActivity({ id, name, tone, showDuration }, editing) {
+    const activity = { id, name: validatedName(name), tone: validatedTone(tone), showDuration }
     await updateLocalState(({ catalog }) => {
-      saveLocalItem(catalog.activities, { id: definition.id, name, tone }, editing, (item) => ({ ...item, name, tone }))
+      saveLocalItem(catalog.activities, activity, editing, (item) => ({ ...item, ...activity }))
     })
   },
   async saveHabit(definition, editing) {
@@ -157,6 +156,7 @@ interface CatalogRow {
 
 interface ActivityRow extends CatalogRow {
   tone: ActivityTone
+  show_duration: boolean
 }
 
 interface HabitRow extends CatalogRow {
@@ -193,7 +193,7 @@ export function cloudCatalogRepository(client: SupabaseClient, userId: string): 
       const [activities, habits] = await Promise.all([
         collectRows<ActivityRow>((cursor) => {
           let query = client.from('planner_activity_types')
-            .select('id,name,tone,created_at,archived_at')
+            .select('id,name,tone,show_duration,created_at,archived_at')
             .eq('user_id', userId)
             .order('id')
             .limit(500)
@@ -211,14 +211,16 @@ export function cloudCatalogRepository(client: SupabaseClient, userId: string): 
         }, defaults.habits),
       ])
       return {
-        activities: activities.map(({ id, name, tone, archived_at }) => ({ id, name, tone, archivedAt: archived_at })),
+        activities: activities.map(({ id, name, tone, show_duration, archived_at }) => ({
+          id, name, tone, showDuration: show_duration, archivedAt: archived_at,
+        })),
         habits: habits.map(({ id, name, start_date, archived_at, pauses }) => ({
           id, name, startDate: start_date, archivedAt: archived_at, pauses,
         })),
       }
     },
-    async saveActivity({ id, name, tone }, editing) {
-      const details = { name: validatedName(name), tone: validatedTone(tone) }
+    async saveActivity({ id, name, tone, showDuration }, editing) {
+      const details = { name: validatedName(name), tone: validatedTone(tone), show_duration: showDuration }
       const table = client.from('planner_activity_types')
       const { error, data } = editing
         ? await table.update(details).eq('user_id', userId).eq('id', id).is('archived_at', null).select('id').maybeSingle()
