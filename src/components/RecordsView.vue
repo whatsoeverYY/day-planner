@@ -35,10 +35,10 @@ const rangeError = computed(() => {
 })
 const isActivity = computed(() => props.query.kind === 'activity')
 const selectedValue = computed(() => itemValue(props.query.kind, props.query.item))
+const selectedActivity = computed(() => isActivity.value ? props.activities.find(({ id }) => id === props.query.item) : undefined)
 const selectedHabit = computed(() => isActivity.value ? undefined : props.habits.find(({ id }) => id === props.query.item))
-const selectedItem = computed(() => isActivity.value
-  ? props.activities.find(({ id }) => id === props.query.item)
-  : selectedHabit.value)
+const selectedItem = computed(() => selectedActivity.value ?? selectedHabit.value)
+const showDuration = computed(() => selectedActivity.value?.showDuration === true)
 const countedStart = computed(() => {
   const startsOn = selectedHabit.value?.startDate
   return startsOn && startsOn > props.query.start ? startsOn : props.query.start
@@ -196,19 +196,38 @@ function setDate(field: 'start' | 'end', event: Event) {
         </template>
       </div>
       <template v-if="isActivity">
-        <h3>安排明细</h3>
-        <ol v-if="matchingEvents.length" class="record-list">
-          <li v-for="item in matchingEvents.slice(0, activityLimit)" :key="item.id">
-            <span class="record-row-day">
-              <time :datetime="item.date">{{ dayLabel(item.date) }}</time>
-              <span class="record-note">周{{ WEEKDAYS[weekday(item.date)] }}</span>
-            </span>
-            <span class="record-row-detail">
-              <span>{{ clock(item.start) }}–{{ clock(item.end) }}</span>
-              <span v-if="item.workException" class="record-note">工作时段例外</span>
-            </span>
-          </li>
-        </ol>
+        <h3 id="record-details-heading">安排明细</h3>
+        <table
+          v-if="matchingEvents.length"
+          class="record-table"
+          :class="{ 'with-duration': showDuration }"
+          aria-labelledby="record-details-heading"
+        >
+          <thead :class="{ 'record-visually-hidden': !showDuration }">
+            <tr>
+              <th scope="col">日期</th>
+              <th scope="col">时段</th>
+              <th v-if="showDuration" scope="col">时长</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in matchingEvents.slice(0, activityLimit)" :key="item.id">
+              <td>
+                <span class="record-row-day">
+                  <time :datetime="item.date">{{ dayLabel(item.date) }}</time>
+                  <span class="record-note">周{{ WEEKDAYS[weekday(item.date)] }}</span>
+                </span>
+              </td>
+              <td>
+                <span class="record-row-detail">
+                  <span>{{ clock(item.start) }}–{{ clock(item.end) }}</span>
+                  <span v-if="item.workException" class="record-note">工作时段例外</span>
+                </span>
+              </td>
+              <td v-if="showDuration" class="record-duration">{{ durationLabel(item.end - item.start) }}</td>
+            </tr>
+          </tbody>
+        </table>
         <p v-else class="record-empty">这段时间还没有该活动的安排。</p>
         <button
           v-if="matchingEvents.length > activityLimit"

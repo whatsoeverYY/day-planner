@@ -920,20 +920,36 @@ body {
   font-size: 18px;
   font-weight: 620;
 }
-#app .record-list {
-  padding: 0;
-  margin: 6px 0 0;
-  list-style: none;
+#app .record-table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 13px;
 }
-#app .record-list li {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px 12px;
-  flex-wrap: wrap;
+#app .record-table th {
+  padding: 6px 2px;
+  color: var(--dp-sub);
+  text-align: start;
+  font-size: 11px;
+  font-weight: 400;
+}
+#app .record-table td {
   padding: 8px 2px;
   border-top: 1px solid var(--dp-line);
-  font-size: 13px;
+  vertical-align: top;
+}
+#app .record-table :is(th, td):last-child { text-align: end; }
+#app .record-table.with-duration th:first-child { width: 38%; }
+#app .record-table.with-duration th:last-child { width: 23%; }
+#app .record-table.with-duration .record-row-detail {
+  display: grid;
+  gap: 2px;
+}
+#app .record-duration {
+  color: var(--dp-accent);
+  font-weight: 620;
+  white-space: nowrap;
 }
 #app .record-row-day, #app .record-row-detail {
   display: inline-flex;
@@ -945,6 +961,7 @@ body {
   font-size: 11px;
   color: var(--dp-sub);
 }
+#app .record-row-day time, #app .record-row-detail > span { white-space: nowrap; }
 #app .record-more { margin-top: 8px; }
 @media (max-width: 540px) {
   #app .records-panel {

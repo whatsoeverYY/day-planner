@@ -241,7 +241,7 @@ watch([() => props.catalog, () => props.busy], () => {
           <label v-if="editor.kind === 'activity'" class="duration-option">
             <span>
               <strong id="duration-label">显示时长</strong>
-              <span id="duration-help" class="catalog-note">在月历和当天日程中显示此类活动的时长。</span>
+              <span id="duration-help" class="catalog-note">在月历、当天日程和单项记录的安排明细中显示此类活动的时长。</span>
             </span>
             <input v-model="editor.showDuration" type="checkbox" role="switch" :disabled="busy"
               aria-labelledby="duration-label" aria-describedby="duration-help">

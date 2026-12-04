@@ -56,5 +56,6 @@ export function challengeProgress(challenge: Challenge, dates: readonly string[]
   }
   // A user can still complete today's check-in before midnight in Beijing.
   const current = previous === today || previous === shiftDay(today, -1) ? streak : 0
-  return { current, longest, complete: longest >= challenge.targetDays }
+  const latestStreak = completed.slice(completed.length - streak)
+  return { current, longest, complete: longest >= challenge.targetDays, latestStreak }
 }

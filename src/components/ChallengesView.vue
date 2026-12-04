@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { habitEligibleOn, type HabitDefinition } from '../domain/catalog'
+import type { HabitDefinition } from '../domain/catalog'
 import {
   MAX_CHALLENGE_DAYS,
   challengeProgress,
   validateChallenge,
 } from '../domain/challenges'
 import type { Challenge, ChallengeData, ChallengeDraft } from '../domain/challenges'
-import { dayCount, isDateKey, shiftDay, todayInBeijing } from '../domain/planner'
+import { isDateKey, todayInBeijing } from '../domain/planner'
 
 const props = defineProps<{
   data: ChallengeData
@@ -56,17 +56,11 @@ const cards = computed(() => {
     const pausedOn = habit?.archivedAt ? todayInBeijing(new Date(habit.archivedAt)) : null
     const dates = checkinsByChallenge.get(challenge.id) ?? new Set<string>()
     const started = challenge.startDate <= props.today
-    const recentCount = started ? Math.min(7, dayCount(challenge.startDate, props.today)) : 0
-    const recent = Array.from({ length: recentCount }, (_, index) => {
-      const date = shiftDay(props.today, index + 1 - recentCount)
-      return { date, checked: dates.has(date), eligible: !habit || habitEligibleOn(habit, date) }
-    })
     const date = checkDates.value[challenge.id] ?? props.today
     return {
       ...challenge,
       pausedOn,
       started,
-      recent,
       date,
       checked: dates.has(date),
       progress: challengeProgress(challenge, [...dates], pausedOn ?? props.today),
@@ -260,12 +254,16 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
             </label>
           </div>
 
-          <ul class="challenge-history" aria-label="最近 7 天打卡">
-            <li v-for="day in item.recent" :key="day.date" :class="{ checked: day.checked }">
-              <time :datetime="day.date">{{ day.date.slice(5).replace('-', '/') }}</time>
-              <span :aria-label="day.checked ? '已完成' : day.eligible ? '未打卡' : '无须打卡'" role="img">{{ day.checked ? '✓' : day.eligible ? '–' : '休' }}</span>
-            </li>
-          </ul>
+          <template v-if="item.progress.latestStreak.length">
+            <p :id="'challenge-history-' + item.id" class="challenge-note">最近一次连续打卡 · {{ item.progress.latestStreak.length }} 天</p>
+            <ul class="challenge-history" :aria-labelledby="'challenge-history-' + item.id">
+              <li v-for="date in item.progress.latestStreak" :key="date">
+                <time :datetime="date">{{ date.slice(5).replace('-', '/') }}</time>
+                <span aria-label="已完成" role="img">✓</span>
+              </li>
+            </ul>
+          </template>
+          <p v-else class="challenge-note">暂无打卡记录。</p>
         </template>
         <p v-else-if="!item.habitId" class="challenge-note">到开始日期后可以打卡。</p>
 
@@ -443,14 +441,9 @@ function toggleCheck(challenge: Challenge & { date: string; checked: boolean }, 
   justify-items: center;
   border-radius: 5px;
   padding-block: 4px;
-  background: var(--dp-bg);
-  color: var(--dp-sub);
-  font-size: 11px;
-}
-
-.challenge-history li.checked {
   background: var(--dp-select);
   color: var(--dp-accent);
+  font-size: 11px;
 }
 
 @media (max-width: 540px) {
