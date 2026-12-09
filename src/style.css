@@ -769,14 +769,15 @@ body {
   color: var(--dp-sub);
   font-size: 10px;
 }
-#app .month-day:hover { background: var(--dp-bg); }
+@media (hover: hover) {
+  #app .month-day:hover .month-date { text-decoration: underline; }
+}
 #app .month-day[aria-pressed=true] {
   background: var(--dp-column);
   box-shadow: inset 0 0 0 1px var(--dp-accent);
 }
 #app .month-day.outside-month:not([aria-pressed=true]) {
   color: var(--dp-sub);
-  background: var(--dp-bg);
 }
 #app .month-date {
   width: 24px;
