@@ -749,6 +749,26 @@ body {
   border-right: 1px solid var(--dp-grid);
 }
 #app .month-day:nth-child(7n) { border-right: 0; }
+#app .month-preview { display: contents; }
+#app .overview-week .month-day {
+  min-height: 0;
+  gap: 1px;
+}
+#app .overview-week .month-preview {
+  display: block;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+#app .overview-week .month-preview[data-overflow] > span { visibility: hidden; }
+#app .overview-week .month-preview[data-overflow]::after {
+  content: attr(data-summary);
+  position: absolute;
+  inset: 0;
+  color: var(--dp-sub);
+  font-size: 10px;
+}
 #app .month-day:hover { background: var(--dp-bg); }
 #app .month-day[aria-pressed=true] {
   background: var(--dp-column);
@@ -814,6 +834,14 @@ body {
     min-height: 61px;
     padding: 3px;
   }
+  #app .overview-week .month-day { padding: 2px; }
+  #app .overview-week .month-date-row { flex-wrap: nowrap; }
+  #app .overview-week .month-date {
+    width: auto;
+    min-width: 20px;
+    height: 20px;
+  }
+  #app .overview-week .month-bookmark { width: 10px; height: 10px; }
   #app .month-names { display: none; }
   #app .month-names:has(.month-duration) {
     display: flex;
@@ -839,6 +867,27 @@ body {
     gap: 2px;
     height: 6px;
   }
+}
+@media (max-height: 415px) {
+  #app .overview-week .month-day {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    padding-block: 1px;
+  }
+  #app .overview-week .month-date { height: 17px; }
+  #app .overview-week .month-date-row { grid-area: 1 / 1; }
+  #app .overview-week .month-checks {
+    grid-area: 1 / 2;
+    align-self: center;
+    line-height: 1.1;
+    margin: 0;
+  }
+  #app .overview-week .month-preview { grid-area: 2 / 1 / 3 / -1; }
+}
+@media (max-height: 415px) and (max-width: 560px) {
+  #app .overview-week .month-date-row { grid-column: 1 / -1; }
+  #app .overview-week .month-preview { grid-column: 1; }
+  #app .overview-week .month-checks { grid-row: 2; font-size: 10px; }
 }
 @media (pointer: coarse) {
   #app .planner-modes button { min-height: 44px; }

@@ -169,7 +169,7 @@ function navigate(offset: number) {
 }
 
 function goToday() {
-  if (props.selected === props.today) monthScroll.value?.jumpTo(props.today)
+  if (props.selected === props.today) monthScroll.value?.jumpTo(props.today, true)
   emit('today')
 }
 
@@ -177,11 +177,15 @@ function goToday() {
 // activity on a different date, also need to bring that date into view.
 let pickedFromGrid: string | null = null
 watch(() => props.selected, (date) => {
-  if (date !== pickedFromGrid) monthScroll.value?.jumpTo(date)
+  if (date !== pickedFromGrid) monthScroll.value?.jumpTo(date, date === props.today)
   pickedFromGrid = null
 })
 
 async function selectMonthDay(date: string) {
+  if (date === props.today) {
+    goToday()
+    return
+  }
   if (date !== props.selected) pickedFromGrid = date
   emit('select', date)
   if (window.matchMedia('(max-width: 775px)').matches) {
@@ -242,20 +246,22 @@ async function selectMonthDay(date: string) {
               <Bookmark v-if="day.marker" class="month-bookmark" :class="'tone-' + day.marker"
                 :size="13" fill="currentColor" aria-hidden="true" />
             </span>
-            <span class="month-names">
-              <span
-                v-for="event in day.events"
-                :key="event.id"
-                class="month-item"
-                :class="activityToneClass(event.activity)"
-                :title="eventDetails(event)"
-              >
-                <span class="month-name">{{ eventTitle(event) }}</span>
-                <span v-if="showsDuration(event.activity)" class="month-duration">{{ event.end - event.start }}分</span>
+            <span v-if="day.events.length" class="month-preview" :data-summary="day.events.length + '项'">
+              <span class="month-names">
+                <span
+                  v-for="event in day.events"
+                  :key="event.id"
+                  class="month-item"
+                  :class="activityToneClass(event.activity)"
+                  :title="eventDetails(event)"
+                >
+                  <span class="month-name">{{ eventTitle(event) }}</span>
+                  <span v-if="showsDuration(event.activity)" class="month-duration">{{ event.end - event.start }}分</span>
+                </span>
               </span>
-            </span>
-            <span class="month-dots" aria-hidden="true">
-              <b v-for="tone in day.activityTones" :key="tone" class="tone-dot" :class="tone"></b>
+              <span class="month-dots" aria-hidden="true">
+                <b v-for="tone in day.activityTones" :key="tone" class="tone-dot" :class="tone"></b>
+              </span>
             </span>
             <span v-if="day.showCheckCount" class="month-checks">✓ {{ day.checkCount }}/{{ day.habits.length }}</span>
           </button>

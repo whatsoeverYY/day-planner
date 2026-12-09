@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref } from 'vue'
-import { dayCount, isDateKey, shiftDay, weekDays, WEEKDAYS, type DateRange } from '../domain/planner'
+import { dayCount, isDateKey, monthDays, shiftDay, weekDays, WEEKDAYS, type DateRange } from '../domain/planner'
 
 const props = defineProps<{ selected: string }>()
 const emit = defineEmits<{
@@ -28,6 +28,7 @@ const tabDate = ref(props.selected)
 const viewport = ref<HTMLElement | null>(null)
 const header = ref<HTMLElement | null>(null)
 const rows = ref<HTMLElement | null>(null)
+const overview = ref<{ start: string; end: string; weekCount: number } | null>(null)
 let browsedMonth = ''
 let frame = 0
 let positioning = 0
@@ -124,6 +125,15 @@ function revealRow(row: HTMLElement) {
   else if (bottom > view.scrollTop) view.scrollTop = Math.min(top, bottom)
 }
 
+function fitEventPreviews() {
+  if (!overview.value || !rows.value) return
+  const previews = rows.value.querySelectorAll<HTMLElement>('.overview-week .month-preview')
+  const overflow = Array.from(previews, preview =>
+    preview.scrollHeight > preview.clientHeight + 1 || preview.scrollWidth > preview.clientWidth + 1
+  )
+  previews.forEach((preview, index) => preview.toggleAttribute('data-overflow', overflow[index]))
+}
+
 function restoreAnchor() {
   if (positioning || !anchor || !viewport.value) return
   const row = rowFor(anchor.week)
@@ -141,7 +151,10 @@ function restoreAnchor() {
   rememberAnchor()
 }
 onBeforeUpdate(rememberAnchor)
-onUpdated(restoreAnchor)
+onUpdated(() => {
+  restoreAnchor()
+  fitEventPreviews()
+})
 
 function onScroll() {
   const view = viewport.value!
@@ -157,17 +170,18 @@ async function jumpTo(date: string, showWholeMonth = false) {
   if (!isDateKey(date)) return
   const request = ++positioning
   const week = weekDays(date)[0]
-  const start = showWholeMonth ? weekDays(firstOfMonth(date))[0] : week
+  const month = showWholeMonth ? monthDays(date) : []
+  const start = month[0] ?? week
+  overview.value = showWholeMonth ? { start, end: month.at(-1)!, weekCount: Math.ceil(month.length / 7) } : null
   browse(date)
   moveWindow(offsetWindow(start, -bufferWeeks))
   await nextTick()
-  const target = rowFor(week)
   const first = rowFor(start)
   const view = viewport.value
-  if (request !== positioning || !view || !target || !first) return
+  if (request !== positioning || !view || !first) return
   view.scrollTop = first.offsetTop - header.value!.offsetHeight
-  revealRow(target)
-  pinnedWeek = week
+  if (showWholeMonth) view.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  pinnedWeek = start
   pinnedScrollTop = view.scrollTop
   jumpWeek = (rows.value!.children[topIndex()] as HTMLElement).dataset.week!
   tabDate.value = date
@@ -209,6 +223,7 @@ onMounted(() => {
     measuredWidth = viewport.value!.clientWidth
     measuredHeight = viewport.value!.clientHeight
     restoreAnchor()
+    fitEventPreviews()
     scheduleInspection()
   })
   resizeObserver.observe(viewport.value!)
@@ -220,13 +235,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="viewport" class="month-scroll" @scroll.passive="onScroll"
+  <div ref="viewport" class="month-scroll" :style="{ '--overview-weeks': overview?.weekCount }" @scroll.passive="onScroll"
     @keydown="moveFocus" @focusin="rememberFocus">
     <div ref="header" class="month-grid month-weekdays">
       <span v-for="name in weekdays" :key="name" class="month-weekday">周{{ name }}</span>
     </div>
     <div ref="rows">
-      <div v-for="dates in weeks" :key="dates[0]" class="month-grid" :data-week="dates[0]">
+      <div v-for="dates in weeks" :key="dates[0]" class="month-grid" :data-week="dates[0]"
+        :class="{ 'overview-week': overview && dates[0] >= overview.start && dates[0] <= overview.end }">
         <slot :dates="dates" :tab-date="tabDate" />
       </div>
     </div>
@@ -235,21 +251,40 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .month-scroll {
+  --weekday-height: 2rem;
+  --toolbar-space: 4.25rem;
+  --preferred-height: min(64svh, 555px);
+  --scroll-height: clamp(
+    var(--preferred-height),
+    var(--weekday-height) + var(--overview-weeks, 0) * 64px,
+    100svh - var(--toolbar-space)
+  );
   position: relative;
   overflow-y: auto;
   overflow-anchor: none;
-  height: min(64svh, 555px);
-  scroll-padding-top: 34px;
+  scrollbar-width: none;
+  height: var(--scroll-height);
+  scroll-margin-block-start: var(--toolbar-space);
+  scroll-padding-top: var(--weekday-height);
 }
 
+.month-scroll::-webkit-scrollbar { display: none; }
+
 .month-weekdays {
+  height: var(--weekday-height);
+  align-items: center;
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--dp-paper);
 }
 
+.overview-week {
+  height: calc((var(--scroll-height) - var(--weekday-height)) / var(--overview-weeks));
+  grid-template-rows: minmax(0, 1fr);
+}
+
 @media (max-width: 560px) {
-  .month-scroll { height: min(55svh, 400px); }
+  .month-scroll { --preferred-height: min(55svh, 400px); }
 }
 </style>
