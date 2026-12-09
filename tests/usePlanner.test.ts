@@ -181,3 +181,133 @@ test('clearing a color restores the old selection on failure and can be retried'
   reads[1].resolve({ events: [], checkins: [], dayColors: {} })
   await nextTick()
 })
+
+test('scrolling across months retains overlapping ranges, pending reads, and the selected day', async (t) => {
+  const { planner, reads, colorWrites } = setup(t)
+  const selected = '2025-12-30'
+  planner.selectDay(selected)
+  planner.mode.value = 'month'
+  planner.setMonthWindow({ start: '2025-12-22', end: '2026-01-18' })
+  await nextTick()
+  assert.deepEqual(reads.slice(1).map(read => read.query), [
+    { start: '2025-12-01', end: '2025-12-31' },
+    { start: '2026-01-01', end: '2026-01-31' },
+  ])
+  const event = { id: 'practice-1', date: selected, activity: 'practice', start: 1080, end: 1140, workException: false }
+  reads[1].resolve({ events: [event], checkins: [{ date: selected, habit: 'steps' }], dayColors: { [selected]: 'green' } })
+  await nextTick()
+
+  planner.setMonthWindow({ start: '2026-01-19', end: '2026-02-15' })
+  await nextTick()
+  assert.equal(reads.length, 4)
+  assert.deepEqual(reads[3].query, { start: '2026-02-01', end: '2026-02-28' })
+  assert.equal(planner.selected.value, selected)
+  assert.equal(planner.calendarReady.value, true)
+  assert.equal(planner.loading.value, true)
+  assert.deepEqual(planner.data.value.events, [event])
+  assert.deepEqual(planner.shownCheckins.value, [{ date: selected, habit: 'steps' }])
+  assert.equal(planner.isDateReady('2026-01-21'), false)
+
+  reads[2].resolve({ events: [], checkins: [], dayColors: { '2026-01-21': 'orange' } })
+  reads[3].reject(new Error('offline'))
+  await nextTick()
+  assert.equal(planner.isDateReady('2026-01-21'), true)
+  assert.equal(planner.shownDayColors.value[selected], 'green')
+  assert.equal(planner.shownDayColors.value['2026-01-21'], 'orange')
+  assert.match(planner.readError.value, /读取日程失败/)
+  const retry = planner.refresh()
+  assert.equal(reads.length, 5)
+  assert.deepEqual(reads[4].query, reads[3].query)
+  reads[4].resolve({ events: [], checkins: [], dayColors: {} })
+  await retry
+  assert.equal(planner.isDateReady('2026-02-10'), true)
+
+  const save = planner.changeDayColor('purple')
+  assert.equal(colorWrites[0].date, selected)
+  colorWrites[0].resolve()
+  await save
+  assert.equal(planner.shownDayColors.value[selected], 'purple')
+  assert.deepEqual(reads[5].query, reads[1].query)
+})
+
+test('jumping to a distant viewport never reads intervening years or reuses obsolete responses', async (t) => {
+  const { planner, reads, repository, source } = setup(t)
+  planner.selectDay('2024-02-29')
+  planner.mode.value = 'month'
+  const distant = { start: '2040-09-05', end: '2040-09-25' }
+  planner.setMonthWindow(distant)
+  await nextTick()
+  assert.deepEqual(reads.slice(1).map(read => read.query), [
+    { start: '2024-02-01', end: '2024-02-29' },
+    { start: '2040-09-01', end: '2040-09-30' },
+  ])
+  planner.setMonthWindow({ start: '2024-02-05', end: '2024-02-25' })
+  await nextTick()
+  planner.setMonthWindow(distant)
+  await nextTick()
+  assert.deepEqual(reads[3].query, reads[2].query)
+  reads[3].resolve({ events: [], checkins: [], dayColors: { '2040-09-06': 'blue' } })
+  reads[2].resolve({ events: [], checkins: [], dayColors: { '2040-09-06': 'pink' } })
+  await nextTick()
+  assert.equal(planner.shownDayColors.value['2040-09-06'], 'blue')
+
+  source.value = { ...repository }
+  assert.equal(planner.isDateReady('2040-09-06'), false)
+  assert.deepEqual(planner.data.value.dayColors, {})
+  await nextTick()
+  reads[1].resolve({ events: [], checkins: [], dayColors: { '2024-02-29': 'blue' } })
+  await nextTick()
+  assert.equal(planner.calendarReady.value, false)
+  assert.deepEqual(planner.data.value.dayColors, {})
+})
+
+test('moving an event between loaded months refreshes both dates and ignores the older responses', async (t) => {
+  const { planner, reads } = setup(t)
+  const original = { id: 'event-1', date: '2025-12-30', activity: 'practice', start: 1080, end: 1140, workException: false }
+  planner.selectDay(original.date)
+  planner.mode.value = 'month'
+  planner.setMonthWindow({ start: '2025-12-22', end: '2026-01-18' })
+  await nextTick()
+  const december = { events: [original], checkins: [], dayColors: {} }
+  const january = { events: [], checkins: [], dayColors: {} }
+  reads[1].resolve(december)
+  reads[2].resolve(january)
+  await nextTick()
+
+  const older = planner.refresh(false)
+  planner.openEditor(original)
+  const moved = { ...original, date: '2026-01-03' }
+  await planner.changeEvent(moved)
+  assert.deepEqual(planner.data.value.events, [moved])
+  assert.deepEqual(reads.slice(5).map(read => read.query), [reads[1].query, reads[2].query])
+  reads[3].resolve({ events: [original], checkins: [], dayColors: {} })
+  reads[4].resolve({ events: [], checkins: [], dayColors: {} })
+  await older
+  assert.equal(planner.selected.value, moved.date)
+  assert.deepEqual(planner.data.value.events, [moved])
+})
+
+test('a newly loaded month reconciles an external move with the selected month and its pending refresh', async (t) => {
+  const { planner, reads } = setup(t)
+  const original = { id: 'moved-on-another-device', date: '2026-01-03', activity: 'practice', start: 1080, end: 1140, workException: false }
+  const moved = { ...original, date: '2026-04-02' }
+  planner.mode.value = 'month'
+  planner.selectDay(original.date)
+  await nextTick()
+  reads[1].resolve({ events: [original], checkins: [], dayColors: {} })
+  await nextTick()
+  const older = planner.refresh(false)
+  planner.setMonthWindow({ start: moved.date, end: moved.date })
+  await nextTick()
+  reads[3].resolve({ events: [moved], checkins: [], dayColors: {} })
+  await nextTick()
+  assert.deepEqual(planner.data.value.events, [moved])
+
+  // The older refresh must not resurrect the January copy after April is evicted.
+  planner.setMonthWindow({ start: original.date, end: original.date })
+  await nextTick()
+  reads[2].resolve({ events: [original], checkins: [], dayColors: {} })
+  await older
+  assert.deepEqual(planner.data.value.events, [])
+  assert.equal(planner.calendarReady.value, true)
+})

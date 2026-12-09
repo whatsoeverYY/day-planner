@@ -30,7 +30,7 @@ const repositories = computed(() => {
 })
 const catalog = useCatalog(computed(() => repositories.value?.catalog ?? null))
 const {
-  today, selected, mode, calendarVisible, recordQuery,
+  today, selected, mode, calendarVisible, recordQuery, setMonthWindow, isDateReady,
   data, loading, readError, writeError, calendarReady, pendingHabits, shownCheckins, checkinRevision,
   shownDayColors, dayColorPending, changeDayColor,
   editor, editorEvents, editorError, saving,
@@ -114,7 +114,7 @@ onUnmounted(() => {
         {{ catalog.error.value }} <button class="planner-button" type="button" @click="catalog.refresh()">重新读取配置</button>
       </div>
       <p v-if="writeError || authError" class="planner-message" role="alert">{{ writeError || authError }}</p>
-      <p v-if="loading && calendarVisible" class="loading-message" role="status">正在读取日程…</p>
+      <p v-if="loading && calendarVisible && mode !== 'month'" class="loading-message" role="status">正在读取日程…</p>
       <RecordsView v-if="mode === 'records'" :query="recordQuery" :today="today" :events="data.events"
         :checkins="shownCheckins" :loading="loading || catalog.loading.value" :error="catalog.error.value || readError"
         :activities="catalog.data.value.activities" :habits="catalog.data.value.habits"
@@ -129,7 +129,8 @@ onUnmounted(() => {
         :loading="catalog.loading.value" :error="catalog.error.value" :busy="catalog.busy.value"
         :get-impact="catalog.getImpact" :change-state="catalog.changeState"
         :mutation-error="catalog.mutationError.value" @save="catalog.save" @retry="catalog.refresh()" />
-      <CalendarView v-else :mode="mode" :selected="selected" :today="today"
+      <CalendarView v-else :mode="mode" :selected="selected" :today="today" :loading="loading"
+        :is-date-ready="isDateReady" @month-window="setMonthWindow"
         :events="data.events" :checkins="shownCheckins" :calendar-ready="calendarReady" :pending-habits="pendingHabits"
         :day-colors="shownDayColors" :day-color-pending="dayColorPending" @mark="changeDayColor"
         :activities="catalog.data.value.activities" :habits="catalog.data.value.habits"

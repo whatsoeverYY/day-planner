@@ -1,11 +1,29 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { habitEligibleOn, type ActivityTone, type PlannerCatalog } from '../domain/catalog.ts'
 import {
-  isDateKey, monthDays, shiftDay, shiftMonth, todayInBeijing, validateEvent, weekDays,
-  type DateRange, type EventDraft, type Habit, type PlannerData, type PlannerEvent,
+  isDateKey, shiftDay, shiftMonth, todayInBeijing, validateEvent, weekDays,
+  type DateRange, type EventDraft, type Habit, type PlannerEvent,
   type PlannerMode, type RecordQuery, type TimeSelection,
 } from '../domain/planner.ts'
 import type { PlannerRepository } from '../repositories/plannerRepository'
+import { containsDate, usePlannerReads } from './usePlannerReads.ts'
+
+function monthRanges(selected: string, window: DateRange | null): DateRange[] {
+  const months = new Set([selected.slice(0, 7) + '-01'])
+  if (window) {
+    let month = window.start.slice(0, 7) + '-01'
+    const last = window.end.slice(0, 7) + '-01'
+    while (month < last) {
+      months.add(month)
+      month = shiftMonth(month, 1)
+    }
+    months.add(last)
+  }
+  return [...months].sort().map(start => ({
+    start,
+    end: start.endsWith('-12-01') ? start.slice(0, 4) + '-12-31' : shiftDay(shiftMonth(start, 1), -1),
+  }))
+}
 
 export function usePlanner(
   repository: Readonly<Ref<PlannerRepository | null>>,
@@ -27,61 +45,28 @@ export function usePlanner(
     const next = items.find((entry) => !entry.archivedAt) ?? items[0]
     recordQuery.value = { ...recordQuery.value, kind: nextKind, item: next.id }
   }, { immediate: true })
-  const calendarRange = computed<DateRange>(() => {
-    const days = mode.value === 'month' ? monthDays(selected.value) : weekDays(selected.value)
-    return { start: days[0], end: days[days.length - 1] }
-  })
-  const range = computed(() => {
+  const monthWindow = shallowRef<DateRange | null>(null)
+  function setMonthWindow(range: DateRange) {
+    if (mode.value === 'month' && isDateKey(range.start) && isDateKey(range.end) && range.start <= range.end) {
+      monthWindow.value = range
+    }
+  }
+  watch(mode, () => { monthWindow.value = null }, { flush: 'sync' })
+  const queries = computed<(DateRange | RecordQuery)[]>(() => {
+    if (mode.value === 'month') return monthRanges(selected.value, monthWindow.value)
     if (mode.value === 'records') {
       const { kind, item } = recordQuery.value
       const items = kind === 'activity' ? catalog.value.activities : catalog.value.habits
-      return items.some((entry) => entry.id === item) ? recordQuery.value : null
+      return items.some((entry) => entry.id === item) ? [recordQuery.value] : []
     }
-    return calendarVisible.value ? calendarRange.value : null
+    if (!calendarVisible.value) return []
+    const days = weekDays(selected.value)
+    return [{ start: days[0], end: days[days.length - 1] }]
   })
-  const rangeKey = computed(() => JSON.stringify(range.value))
-  const data = ref<PlannerData>({ events: [], checkins: [], dayColors: {} })
-  const loadedQuery = shallowRef<{ source: PlannerRepository; key: string } | null>(null)
-  const calendarReady = computed(() =>
-    calendarVisible.value && loadedQuery.value !== null &&
-    loadedQuery.value.source === repository.value && loadedQuery.value.key === rangeKey.value,
-  )
-  const loading = ref(false)
-  const readError = ref('')
+  const { data, loading, readError, isDateReady, updateDates, refresh } = usePlannerReads(repository, queries)
+  const calendarReady = computed(() => isDateReady(selected.value))
   const writeError = ref('')
-  let readRequest = 0
-
-  async function refresh(showLoading = true) {
-    const request = ++readRequest
-    const source = repository.value
-    const query = range.value
-    const key = rangeKey.value
-    readError.value = ''
-    if (source && showLoading) loading.value = true
-    if (!source || !query || !isDateKey(query.start) || !isDateKey(query.end) || query.start > query.end) {
-      loading.value = false
-      return
-    }
-    const isCurrentRead = () => request === readRequest && source === repository.value && key === rangeKey.value
-    try {
-      const result = await source.read(query)
-      if (isCurrentRead()) {
-        data.value = result
-        loadedQuery.value = { source, key }
-      }
-    } catch {
-      if (isCurrentRead()) readError.value = '读取日程失败。请检查网络后重试。'
-    } finally {
-      if (isCurrentRead()) loading.value = false
-    }
-  }
-
-  watch([repository, rangeKey], () => {
-    loadedQuery.value = null
-    data.value = { events: [], checkins: [], dayColors: {} }
-    writeError.value = ''
-    void refresh()
-  }, { immediate: true })
+  watch([repository, selected, mode], () => { writeError.value = '' })
 
   function selectDay(date: string) {
     if (isDateKey(date)) selected.value = date
@@ -126,10 +111,10 @@ export function usePlanner(
     const request = ++editorRequest
     editorEvents.value = null
     const source = repository.value
-    if (!source || !isDateKey(date) || (date >= calendarRange.value.start && date <= calendarRange.value.end)) return
+    if (!source || !isDateKey(date) || isDateReady(date)) return
     try {
       const result = await source.read({ start: date, end: date })
-      if (request === editorRequest) editorEvents.value = result.events
+      if (request === editorRequest && source === repository.value) editorEvents.value = result.events
     } catch {
       // Work-hour validation still applies when other events cannot be loaded.
     }
@@ -146,20 +131,18 @@ export function usePlanner(
     if (editorError.value) return
     saving.value = true
     try {
-      if (draft) {
-        const event = { ...draft, id: currentEditor.id }
-        await source.saveEvent(event, Boolean(currentEditor.event))
-        if (source !== repository.value) return
-        data.value.events = data.value.events.filter((row) => row.id !== event.id).concat(event)
-      } else {
-        await source.deleteEvent(currentEditor.id)
-        if (source !== repository.value) return
-        data.value.events = data.value.events.filter((row) => row.id !== currentEditor.id)
-      }
-      const previousRange = rangeKey.value
+      const event = draft && { ...draft, id: currentEditor.id }
+      if (event) await source.saveEvent(event, Boolean(currentEditor.event))
+      else await source.deleteEvent(currentEditor.id)
+      if (source !== repository.value) return
+      const dates = [currentEditor.event?.date, event?.date].filter((date): date is string => !!date)
+      updateDates(dates, (result, query) => {
+        result.events = result.events.filter(row => row.id !== currentEditor.id)
+        if (event && containsDate(query, event.date)) result.events.push(event)
+      })
       if (draft) selectDay(draft.date)
       closeEditor()
-      if (rangeKey.value === previousRange) void refresh(false)
+      void refresh(false, dates)
     } catch (error) {
       if (source !== repository.value) return
       editorError.value = error instanceof Error && error.message.startsWith('这条活动')
@@ -195,10 +178,12 @@ export function usePlanner(
     try {
       await source.setCheckin(date, habit, checked)
       if (source !== repository.value) return
-      data.value.checkins = data.value.checkins.filter((row) => row.date !== date || row.habit !== habit)
-      if (checked) data.value.checkins.push({ date, habit })
+      updateDates([date], result => {
+        result.checkins = result.checkins.filter((row) => row.date !== date || row.habit !== habit)
+        if (checked) result.checkins.push({ date, habit })
+      })
       checkinRevision.value++
-      void refresh(false)
+      void refresh(false, [date])
     } catch {
       if (source === repository.value) writeError.value = '打卡保存失败，请重试。'
     } finally {
@@ -227,11 +212,12 @@ export function usePlanner(
     const isCurrentWrite = () => source === repository.value && pending === pendingDayColors.value
     try {
       await source.setDayColor(date, color)
-      const { start, end } = calendarRange.value
-      if (!isCurrentWrite() || !calendarVisible.value || date < start || date > end) return
-      if (color === null) delete data.value.dayColors[date]
-      else data.value.dayColors[date] = color
-      void refresh(false)
+      if (!isCurrentWrite() || !calendarVisible.value) return
+      updateDates([date], result => {
+        if (color === null) delete result.dayColors[date]
+        else result.dayColors[date] = color
+      })
+      void refresh(false, [date])
     } catch {
       if (isCurrentWrite()) writeError.value = `${date} 的日期标记保存失败，请重试。`
     } finally {
@@ -249,7 +235,7 @@ export function usePlanner(
   }
 
   return {
-    today, selected, mode, calendarVisible, recordQuery,
+    today, selected, mode, calendarVisible, recordQuery, setMonthWindow, isDateReady,
     data, loading, readError, writeError, calendarReady, pendingHabits, shownCheckins, checkinRevision,
     shownDayColors, dayColorPending, changeDayColor,
     editor, editorEvents, editorError, saving,

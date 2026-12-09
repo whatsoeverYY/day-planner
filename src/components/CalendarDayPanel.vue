@@ -15,6 +15,7 @@ const props = defineProps<{
     checkCount: number
   }
   today: string
+  showYear: boolean
   calendarReady: boolean
   dayColorPending: boolean
   pendingHabits: Habit[]
@@ -71,7 +72,9 @@ function toggleHabit(habit: Habit, event: Event) {
       <div class="day-heading-row">
         <div>
           <span class="day-caption">{{ day.date === today ? '今天 · ' : '' }}{{ day.weekLabel }}</span>
-          <h2 id="selected-day-title" ref="dayHeading" tabindex="-1">{{ dayLabel(day.date) }}</h2>
+          <h2 id="selected-day-title" ref="dayHeading" tabindex="-1">
+            {{ showYear ? day.date.slice(0, 4) + ' 年 ' : '' }}{{ dayLabel(day.date) }}
+          </h2>
         </div>
         <button ref="markerButton" type="button" class="planner-button marker-toggle"
           :disabled="!calendarReady" :aria-busy="dayColorPending"
@@ -99,7 +102,7 @@ function toggleHabit(habit: Habit, event: Event) {
     <section class="day-section" aria-labelledby="day-agenda-title">
       <div class="section-heading">
         <h3 id="day-agenda-title">当天日程</h3>
-        <span class="agenda-count">{{ day.events.length }} 项</span>
+        <span class="agenda-count">{{ calendarReady ? day.events.length + ' 项' : '—' }}</span>
       </div>
       <div class="agenda">
         <button
@@ -120,7 +123,7 @@ function toggleHabit(habit: Habit, event: Event) {
             <span v-if="showsDuration(event.activity)" class="agenda-duration">{{ durationLabel(event.end - event.start) }}</span>
           </span>
         </button>
-        <p v-if="!day.events.length" class="empty-agenda">这一天还没有活动</p>
+        <p v-if="!day.events.length" class="empty-agenda">{{ calendarReady ? '这一天还没有活动' : '当天日程尚未载入' }}</p>
       </div>
     </section>
 

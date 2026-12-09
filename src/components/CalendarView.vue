@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Bookmark } from '@lucide/vue'
 import CalendarDayPanel from './CalendarDayPanel.vue'
+import CalendarMonthScroll from './CalendarMonthScroll.vue'
 import CalendarTimeline from './CalendarTimeline.vue'
 import { ACTIVITY_TONES, habitEligibleOn, type ActivityDefinition, type ActivityTone, type HabitDefinition } from '../domain/catalog'
 import {
   clock,
   dayLabel,
   durationLabel,
-  monthDays,
+  isDateKey,
+  shiftMonth,
   weekDays,
   weekday,
   type Activity,
   type Checkin,
+  type DateRange,
   type Habit,
   type PlannerData,
   type PlannerEvent,
@@ -28,6 +31,8 @@ const props = defineProps<{
   events: PlannerEvent[]
   checkins: Checkin[]
   calendarReady: boolean
+  isDateReady: (date: string) => boolean
+  loading: boolean
   dayColors: PlannerData['dayColors']
   dayColorPending: boolean
   pendingHabits: Habit[]
@@ -38,6 +43,7 @@ const emit = defineEmits<{
   openDay: [date: string]
   navigate: [offset: number]
   today: []
+  monthWindow: [range: DateRange]
   edit: [event: PlannerEvent]
   plan: [selection: TimeSelection]
   check: [habit: Habit, checked: boolean]
@@ -45,13 +51,14 @@ const emit = defineEmits<{
 }>()
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-const calendarWeekdays = [...weekdays.slice(1), weekdays[0]]
 const activitiesById = computed(() => new Map(props.activities.map((item) => [item.id, item])))
 const legendActivities = computed(() => {
   const scheduled = new Set(props.events.map((event) => event.activity))
   return props.activities.filter((item) => !item.archivedAt || scheduled.has(item.id))
 })
 const dayPanel = ref<InstanceType<typeof CalendarDayPanel> | null>(null)
+const monthScroll = ref<InstanceType<typeof CalendarMonthScroll> | null>(null)
+const browsedMonth = ref(props.selected.slice(0, 7))
 
 const eventsByDate = computed(() => {
   const groups = new Map<string, PlannerEvent[]>()
@@ -109,7 +116,7 @@ function describeDay(date: string) {
   const checkCount = habits.filter((habit) => checks?.has(habit.id)).length
   const activityTones = [...new Set(events.map((event) => activityToneClass(event.activity)))]
   const weekLabel = '周' + weekdays[weekday(date)]
-  const showCheckCount = props.calendarReady && date <= props.today && habits.length > 0
+  const showCheckCount = date <= props.today && habits.length > 0 && props.isDateReady(date)
   const marker = props.dayColors[date]
   const checkLabel = showCheckCount ? `，打卡 ${checkCount} 项，共 ${habits.length} 项` : ''
   const eventLabel = events.length ? '，' + events.map(eventSummary).join('、') : ''
@@ -129,7 +136,6 @@ function describeDay(date: string) {
 }
 
 const week = computed(() => weekDays(props.selected).map(describeDay))
-const month = computed(() => monthDays(props.selected).map(describeDay))
 const selectedDay = computed(() => describeDay(props.selected))
 const timelineDays = computed(() => props.mode === 'day' ? [selectedDay.value] : week.value)
 const navigationUnit = computed(() => ({ day: '天', week: '周', month: '月' })[props.mode])
@@ -139,7 +145,7 @@ const calendarTitle = computed(() => {
     return dayLabel(props.selected)
   }
   if (props.mode === 'month') {
-    return `${props.selected.slice(0, 4)} 年 ${Number(props.selected.slice(5, 7))} 月`
+    return `${browsedMonth.value.slice(0, 4)} 年 ${Number(browsedMonth.value.slice(5, 7))} 月`
   }
   const first = week.value[0]?.date ?? props.selected
   const last = week.value.at(-1)?.date ?? props.selected
@@ -153,7 +159,30 @@ async function showCompactDay(date: string) {
   dayPanel.value?.focusHeading()
 }
 
+function navigate(offset: number) {
+  if (props.mode !== 'month') {
+    emit('navigate', offset)
+    return
+  }
+  const target = shiftMonth(browsedMonth.value + '-01', offset)
+  if (isDateKey(target)) monthScroll.value?.jumpTo(target)
+}
+
+function goToday() {
+  if (props.selected === props.today) monthScroll.value?.jumpTo(props.today)
+  emit('today')
+}
+
+// A click already points at a visible week. External changes, such as saving an
+// activity on a different date, also need to bring that date into view.
+let pickedFromGrid: string | null = null
+watch(() => props.selected, (date) => {
+  if (date !== pickedFromGrid) monthScroll.value?.jumpTo(date)
+  pickedFromGrid = null
+})
+
 async function selectMonthDay(date: string) {
+  if (date !== props.selected) pickedFromGrid = date
   emit('select', date)
   if (window.matchMedia('(max-width: 775px)').matches) {
     await nextTick()
@@ -166,40 +195,50 @@ async function selectMonthDay(date: string) {
   <div class="planner-body">
     <div class="week-panel">
       <div class="week-toolbar">
-        <h2 id="calendar-title">{{ calendarTitle }}</h2>
+        <div class="calendar-heading">
+          <h2 id="calendar-title">{{ calendarTitle }}</h2>
+          <span v-if="mode === 'month' && loading" class="month-loading" role="status">读取中…</span>
+        </div>
         <div class="week-actions" role="group" aria-label="切换日期">
           <button
             type="button"
             class="planner-button icon-button"
             :aria-label="'上一' + navigationUnit"
-            @click="emit('navigate', -1)"
+            @click="navigate(-1)"
           >‹</button>
-          <button type="button" class="planner-button" @click="emit('today')">今天</button>
+          <button type="button" class="planner-button" @click="goToday">今天</button>
           <button
             type="button"
             class="planner-button icon-button"
             :aria-label="'下一' + navigationUnit"
-            @click="emit('navigate', 1)"
+            @click="navigate(1)"
           >›</button>
         </div>
       </div>
 
       <div class="calendar" role="group" aria-labelledby="calendar-title">
-        <div v-if="mode === 'month'" class="month-grid">
-          <span v-for="name in calendarWeekdays" :key="name" class="month-weekday">周{{ name }}</span>
+        <CalendarMonthScroll
+          v-if="mode === 'month'" ref="monthScroll" :selected="selected"
+          @window="emit('monthWindow', $event)" @browse="browsedMonth = $event.slice(0, 7)"
+          v-slot="{ dates, tabDate }"
+        >
           <button
-            v-for="day in month"
+            v-for="day in dates.map(describeDay)"
             :key="day.date"
             type="button"
             class="month-day"
-            :class="{ 'outside-month': day.date.slice(0, 7) !== selected.slice(0, 7) }"
+            :class="{ 'outside-month': day.date.slice(0, 7) !== browsedMonth }"
+            :data-date="day.date"
+            :tabindex="day.date === tabDate ? 0 : -1"
             :aria-pressed="day.date === selected"
             :aria-current="day.date === today ? 'date' : undefined"
             :aria-label="day.marker ? day.label + '，' + ACTIVITY_TONES[day.marker] + '书签' : day.label"
             @click="selectMonthDay(day.date)"
           >
             <span class="month-date-row">
-              <span class="month-date">{{ day.dayNumber }}</span>
+              <span class="month-date" :class="{ 'month-first': day.dayNumber === 1 }">
+                {{ day.dayNumber === 1 ? Number(day.date.slice(5, 7)) + '月1日' : day.dayNumber }}
+              </span>
               <Bookmark v-if="day.marker" class="month-bookmark" :class="'tone-' + day.marker"
                 :size="13" fill="currentColor" aria-hidden="true" />
             </span>
@@ -220,7 +259,7 @@ async function selectMonthDay(date: string) {
             </span>
             <span v-if="day.showCheckCount" class="month-checks">✓ {{ day.checkCount }}/{{ day.habits.length }}</span>
           </button>
-        </div>
+        </CalendarMonthScroll>
 
         <template v-else>
           <div class="day-strip">
@@ -293,6 +332,7 @@ async function selectMonthDay(date: string) {
       ref="dayPanel"
       :day="selectedDay"
       :today="today"
+      :show-year="mode === 'month' && browsedMonth.slice(0, 4) !== selected.slice(0, 4)"
       :calendar-ready="calendarReady"
       :day-color-pending="dayColorPending"
       :pending-habits="pendingHabits"
@@ -308,6 +348,43 @@ async function selectMonthDay(date: string) {
 </template>
 
 <style scoped>
+.calendar-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.planner-window[data-mode=month] .calendar-heading {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.month-loading {
+  overflow: hidden;
+  color: var(--dp-sub);
+  font-size: 11px;
+}
+
+#app .month-date.month-first {
+  display: inline-flex;
+  width: auto;
+  padding-inline: 2px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--dp-accent);
+}
+
+#app .month-day[aria-current=date] .month-first {
+  color: var(--dp-on-accent);
+}
+
+@media (max-width: 560px) {
+  #app .month-date.month-first { padding-inline: 0; font-size: 10px; }
+  .month-date-row { flex-wrap: wrap; }
+}
+
 .month-date-row {
   display: flex;
   justify-content: space-between;
