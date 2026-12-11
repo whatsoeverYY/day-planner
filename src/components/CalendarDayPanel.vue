@@ -159,6 +159,8 @@ function toggleHabit(habit: Habit, event: Event) {
       <p v-else-if="!calendarReady" class="future-hint">打卡状态暂不可用</p>
     </section>
 
+    <slot />
+
     <section v-if="isWorkday(day.date)" class="phone-work" aria-labelledby="day-work-title">
       <div class="section-heading"><h3 id="day-work-title">工作时段</h3><span>默认避开</span></div>
       <div class="work-pills">

@@ -349,7 +349,9 @@ async function selectMonthDay(date: string) {
       @edit="emit('edit', $event)"
       @check="(habit, checked) => emit('check', habit, checked)"
       @mark="emit('mark', $event)"
-    />
+    >
+      <slot />
+    </CalendarDayPanel>
   </div>
 </template>
 

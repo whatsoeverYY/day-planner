@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { CalendarDays, Clock3, Plus } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import CalendarView from './components/CalendarView.vue'
 import CatalogView from './components/CatalogView.vue'
 import ChallengesView from './components/ChallengesView.vue'
+import DailyMeals from './components/DailyMeals.vue'
 import EventEditor from './components/EventEditor.vue'
+import MealEntryEditor from './components/MealEntryEditor.vue'
+import MealGoalDialog from './components/MealGoalDialog.vue'
+import MealsView from './components/MealsView.vue'
 import RecordsView from './components/RecordsView.vue'
 import { useCatalog } from './composables/useCatalog'
 import { useChallenges } from './composables/useChallenges'
+import { useMeals } from './composables/useMeals'
 import { usePlanner } from './composables/usePlanner'
 import { usePlannerAuth } from './composables/usePlannerAuth'
+import { entryFromFood, type Food, type MealEntry, type MealType } from './domain/meals'
 import { cloudCatalogRepository, localCatalogRepository } from './repositories/catalogRepository'
 import { cloudChallengeRepository, localChallengeRepository } from './repositories/challengeRepository'
+import { cloudMealRepository, localMealRepository } from './repositories/mealRepository'
 import { cloudRepository, localRepository } from './repositories/plannerRepository'
 
 const { localMode, client, access, session, userId, authError, authBusy, verifyAccess, signIn, signOut } = usePlannerAuth()
 const repositories = computed(() => {
   if (access.value !== 'owner') return null
   if (localMode) {
-    return { planner: localRepository, catalog: localCatalogRepository, challenges: localChallengeRepository }
+    return {
+      planner: localRepository, catalog: localCatalogRepository,
+      challenges: localChallengeRepository, meals: localMealRepository,
+    }
   }
   const id = userId.value
   if (!client || !id) return null
@@ -26,6 +36,7 @@ const repositories = computed(() => {
     planner: cloudRepository(client, id),
     catalog: cloudCatalogRepository(client, id),
     challenges: cloudChallengeRepository(client, id),
+    meals: cloudMealRepository(client, id),
   }
 })
 const catalog = useCatalog(computed(() => repositories.value?.catalog ?? null))
@@ -39,6 +50,59 @@ const {
 } = usePlanner(computed(() => repositories.value?.planner ?? null), catalog.data)
 const challengesVisible = computed(() => mode.value === 'challenges')
 const challenges = useChallenges(repositories, challengesVisible, today, checkinRevision)
+const mealView = computed(() => {
+  if (mode.value === 'meals') return 'foods'
+  return calendarVisible.value && selected.value <= today.value ? selected.value : null
+})
+const meals = useMeals(computed(() => repositories.value?.meals ?? null), mealView)
+const recordingDate = ref<string | null>(null)
+const mealDialog = shallowRef<{ kind: 'goal' } | { kind: 'new' | 'edit'; entries: MealEntry[] } | null>(null)
+
+function chooseFoods() {
+  recordingDate.value = selected.value
+  mode.value = 'meals'
+}
+
+function startMeal(foods: Food[], filter: MealType | null) {
+  const date = recordingDate.value ?? today.value
+  const first = foods[0]
+  const meal = filter ?? first.meals.find(type => foods.every(food => food.meals.includes(type))) ?? first.meals[0]
+  meals.mutationError.value = ''
+  mealDialog.value = { kind: 'new', entries: foods.map(food => entryFromFood(food, date, meal)) }
+}
+
+function editMeal(entry: MealEntry) {
+  meals.mutationError.value = ''
+  mealDialog.value = { kind: 'edit', entries: [entry] }
+}
+
+function editGoal() {
+  meals.mutationError.value = ''
+  mealDialog.value = { kind: 'goal' }
+}
+
+async function saveMeal(entries: MealEntry[]) {
+  const editing = mealDialog.value?.kind === 'edit'
+  if (!await meals.saveEntries(entries, editing)) return
+  mealDialog.value = null
+  if (!editing || selected.value !== entries[0].date) openDay(entries[0].date)
+}
+
+async function removeMeal(id: string) {
+  if (await meals.deleteEntry(id)) mealDialog.value = null
+}
+
+async function saveGoal(goal: number | null) {
+  if (await meals.setGoal(goal)) mealDialog.value = null
+}
+
+watch(mode, (value) => {
+  if (value !== 'meals') recordingDate.value = null
+})
+watch(repositories, () => {
+  mealDialog.value = null
+  recordingDate.value = null
+}, { flush: 'sync' })
 
 watch(userId, closeEditor, { flush: 'sync' })
 
@@ -48,6 +112,7 @@ const modes = [
   { value: 'month', label: '月历' },
   { value: 'records', label: '单项记录' },
   { value: 'challenges', label: '挑战' },
+  { value: 'meals', label: '餐食清单' },
   { value: 'catalog', label: '配置' },
 ] as const
 
@@ -60,6 +125,7 @@ function onReturn() {
   if (Date.now() - lastRefresh < 500) return
   lastRefresh = Date.now()
   void catalog.refresh(false)
+  if (mealView.value) void meals.refresh(false)
   if (challengesVisible.value) void challenges.refresh(false)
   else void refresh(false)
 }
@@ -125,6 +191,10 @@ onUnmounted(() => {
         :habits="catalog.data.value.habits" :catalog-loading="catalog.loading.value" :catalog-error="catalog.error.value"
         @create="challenges.create" @remove="challenges.remove" @check="challenges.check"
         @retry="challenges.refresh()" @retry-catalog="catalog.refresh()" />
+      <MealsView v-else-if="mode === 'meals'" :foods="meals.foods.value" :goal="meals.goal.value"
+        :loading="meals.loading.value" :error="meals.error.value" :busy="meals.busy.value"
+        :mutation-error="meals.mutationError.value" :save-food="meals.saveFood" :delete-food="meals.deleteFood"
+        @record="startMeal" @goal="editGoal" @retry="meals.refresh()" />
       <CatalogView v-else-if="mode === 'catalog'" :catalog="catalog.data.value"
         :loading="catalog.loading.value" :error="catalog.error.value" :busy="catalog.busy.value"
         :get-impact="catalog.getImpact" :change-state="catalog.changeState"
@@ -135,7 +205,11 @@ onUnmounted(() => {
         :day-colors="shownDayColors" :day-color-pending="dayColorPending" @mark="changeDayColor"
         :activities="catalog.data.value.activities" :habits="catalog.data.value.habits"
         @select="selectDay" @open-day="openDay" @navigate="navigate" @today="selectDay(today)"
-        @edit="openEditor" @plan="planSelection" @check="changeCheckin" />
+        @edit="openEditor" @plan="planSelection" @check="changeCheckin">
+        <DailyMeals :date="selected" :today="today" :entries="meals.entries.value" :goal="meals.goal.value"
+          :loading="meals.loading.value" :error="meals.error.value" :busy="meals.busy.value"
+          @edit="editMeal" @add="chooseFoods" @goal="editGoal" @retry="meals.refresh()" />
+      </CalendarView>
     </template>
     <section v-else class="access-panel" aria-labelledby="access-title">
       <template v-if="access === 'checking'">
@@ -170,4 +244,9 @@ onUnmounted(() => {
   <EventEditor v-if="editor" :date="selected" :event="editor.event" :selection="editor.selection" :events="editorEvents ?? data.events"
     :activities="catalog.data.value.activities" :saving="saving" :error="editorError" @close="closeEditor" @save="changeEvent"
     @remove="changeEvent(null)" @date-change="loadEditorDate" />
+  <MealGoalDialog v-if="mealDialog?.kind === 'goal'" :goal="meals.goal.value" :busy="meals.busy.value"
+    :error="meals.mutationError.value" @close="mealDialog = null" @save="saveGoal" />
+  <MealEntryEditor v-else-if="mealDialog" :entries="mealDialog.entries" :editing="mealDialog.kind === 'edit'"
+    :today="today" :busy="meals.busy.value" :error="meals.mutationError.value"
+    @close="mealDialog = null" @save="saveMeal" @remove="removeMeal" />
 </template>

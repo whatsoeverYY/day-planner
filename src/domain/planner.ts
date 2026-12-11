@@ -3,7 +3,7 @@ import type { ActivityTone } from './catalog.ts'
 export type Activity = string
 export type Habit = string
 export type CalendarMode = 'day' | 'week' | 'month'
-export type PlannerMode = CalendarMode | 'records' | 'challenges' | 'catalog'
+export type PlannerMode = CalendarMode | 'records' | 'challenges' | 'meals' | 'catalog'
 
 export interface TimeSelection {
   date: string

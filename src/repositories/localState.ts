@@ -1,11 +1,13 @@
 import { defaultCatalog, type PlannerCatalog } from '../domain/catalog.ts'
 import type { ChallengeData } from '../domain/challenges.ts'
+import type { Food, MealEntry } from '../domain/meals.ts'
 import type { PlannerData } from '../domain/planner.ts'
 
 export interface LocalState {
   catalog: PlannerCatalog
   planner: PlannerData
   challenges: ChallengeData
+  meals: { foods: Food[]; entries: MealEntry[]; goal: number | null }
 }
 
 const key = 'day-planner.state.v2'
@@ -25,6 +27,7 @@ export function readLocalState(stored = localStorage.getItem(key)): LocalState {
     catalog: readLegacy(legacy.catalog, defaultCatalog()),
     planner: readLegacy(legacy.planner, { events: [], checkins: [], dayColors: {} }),
     challenges: readLegacy(legacy.challenges, { challenges: [], checkins: [] }),
+    meals: { foods: [], entries: [], goal: null },
   } : JSON.parse(stored)
   if (!Array.isArray(state?.catalog?.activities) || !Array.isArray(state.catalog.habits) ||
       !Array.isArray(state.planner?.events) || !Array.isArray(state.planner.checkins) ||
@@ -33,6 +36,10 @@ export function readLocalState(stored = localStorage.getItem(key)): LocalState {
   }
   // Older local calendars contain only events and check-ins.
   state.planner.dayColors ??= {}
+  state.meals ??= { foods: [], entries: [], goal: null }
+  if (!Array.isArray(state.meals.foods) || !Array.isArray(state.meals.entries)) {
+    throw new Error('无法读取本机的餐食数据。')
+  }
   for (const activity of state.catalog.activities) activity.showDuration ??= false
   return state
 }

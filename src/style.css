@@ -556,7 +556,7 @@ body {
   margin: 0;
   cursor: pointer;
 }
-#app :is(input[type=date],select,textarea) {
+#app :is(input[type=date],:where(.event-sheet) input[type=number],select,textarea) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -657,7 +657,7 @@ body {
 @media (pointer: coarse) {
   #app :is(.planner-button,.type-option,.exception-setting) { min-height: 44px; }
   #app .planner-button.icon-button { width: 44px; }
-  #app :is(input[type=date],select,textarea) {
+  #app :is(input[type=date],:where(.event-sheet) input[type=number],select,textarea) {
     min-height: 40px;
     font-size: 16px;
   }
@@ -827,6 +827,11 @@ body {
   #app .planner-modes {
     padding-inline: 9px;
     gap: 2px;
+  }
+  #app .planner-modes button {
+    flex: 1 0 auto;
+    padding-inline: 2px;
+    font-size: clamp(12px, 3.5vw, 14px);
   }
   #app .planner-window[data-mode=week] :is(.day-strip,.day-panel) { display: none; }
   #app .planner-window[data-mode=week] .compact-week { display: block; }
