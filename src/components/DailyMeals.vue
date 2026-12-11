@@ -96,7 +96,7 @@ watch(() => props.loading, (loading) => {
       <span v-if="goal && !compact">目标 · {{ goalLabel(goal) }}</span>
       <span>到当天后可以记录饮食</span>
     </div>
-    <template v-else>
+    <div v-else :class="{ 'meal-columns': dayView && !compact && progress.length > 0 }">
       <div v-if="progress.length" class="nutrition-summary">
         <div v-for="item in progress" :key="item.key" class="goal-progress"
           :class="{ over: item.remaining !== null && item.remaining < 0 }">
@@ -122,7 +122,7 @@ watch(() => props.loading, (loading) => {
         </div>
       </div>
       <p v-else-if="compact" class="empty-agenda">暂无饮食记录</p>
-      <template v-if="!compact">
+      <div v-if="!compact" class="meal-details">
         <div role="tablist" class="meal-tabs" aria-label="选择餐次" @keydown="navigateTabs">
           <button v-for="group in groups" :key="group.meal" :id="tabsId + '-' + group.meal"
             type="button" role="tab" :aria-controls="tabsId + '-panel'" :aria-label="MEALS[group.meal]"
@@ -148,8 +148,8 @@ watch(() => props.loading, (loading) => {
             <MealNutritionValues inline :entries="[item]" />
           </button>
         </div>
-      </template>
-    </template>
+      </div>
+    </div>
     <button v-if="compact" class="planner-button view-meals" type="button" data-page-toggle @click="emit('open')">
       查看饮食<ChevronRight :size="15" aria-hidden="true" />
     </button>
@@ -358,6 +358,24 @@ watch(() => props.loading, (loading) => {
 
 @container (min-width: 612px) {
   .nutrition-summary { grid-template-columns: repeat(auto-fit, minmax(188px, 1fr)); }
+}
+
+@container (min-width: 660px) {
+  .meal-columns {
+    display: grid;
+    grid-template-columns: max(265px, 35%) minmax(0, 1fr);
+    gap: 18px;
+  }
+  .meal-columns .nutrition-summary {
+    align-self: start;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .meal-columns .meal-details {
+    border-inline-start: 1px solid var(--dp-grid);
+    padding-inline-start: 18px;
+  }
+  .meal-columns .meal-tabs { margin-top: 0; }
 }
 
 @media (pointer: coarse) {
