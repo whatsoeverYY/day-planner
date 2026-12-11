@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { Pencil, Plus, Search, Target, Trash2, Utensils } from '@lucide/vue'
 import { computed, ref } from 'vue'
-import { FOOD_RATINGS, MEALS, newId, type Food, type FoodRating, type MealType } from '../domain/meals'
+import {
+  FOOD_RATINGS, MEALS, foodAmountLabel, goalLabel, newId,
+  type Food, type FoodRating, type MealGoal, type MealType,
+} from '../domain/meals'
 import FoodEditor from './FoodEditor.vue'
 
 const props = defineProps<{
   foods: Food[]
-  goal: number | null
+  goal: MealGoal | null
+  needsMigration: boolean
   loading: boolean
   error: string
   busy: boolean
@@ -69,15 +73,19 @@ function clearSelection() {
   <section class="records-panel" aria-labelledby="meals-heading">
     <header class="record-heading">
       <h2 id="meals-heading">餐食清单</h2>
+      <p v-if="goal" class="goal-summary">{{ goalLabel(goal) }}</p>
       <div class="meal-actions">
-        <button type="button" class="planner-button goal-button" :disabled="unavailable" @click="emit('goal')">
-          <Target aria-hidden="true" />{{ goal === null ? '设置每日热量目标' : `每日目标 ${goal} kcal` }}
+        <button v-if="!needsMigration" type="button" class="planner-button goal-button" :disabled="unavailable" @click="emit('goal')">
+          <Target aria-hidden="true" />{{ goal ? '修改每日目标' : '设置每日目标' }}
         </button>
         <button type="button" class="planner-button primary" :disabled="unavailable" @click="addFood">
           <Plus aria-hidden="true" />新增食物
         </button>
       </div>
     </header>
+    <p v-if="needsMigration" class="form-message" role="status">
+      当前仍可记录餐食。请在 Supabase 中按顺序执行剩余的餐食迁移并刷新页面，以启用全部字段和每日营养目标。
+    </p>
     <div v-if="foods.length" class="food-filters">
       <div class="record-presets" role="group" aria-label="按餐次筛选">
         <button type="button" class="planner-button" :aria-pressed="!meal" @click="meal = null">全部</button>
@@ -115,8 +123,11 @@ function clearSelection() {
           <th scope="col">食物（可多选）</th>
           <th scope="col">份量</th>
           <th scope="col">热量</th>
+          <th scope="col">蛋白质</th>
+          <th scope="col">碳水</th>
           <th scope="col">适用餐次</th>
           <th scope="col">评级</th>
+          <th scope="col">备注</th>
           <th scope="col">操作</th>
         </tr>
       </thead>
@@ -129,14 +140,23 @@ function clearSelection() {
               {{ food.name }}
             </label>
           </td>
-          <td class="amount">{{ food.amount }} {{ food.unit }}</td>
+          <td class="amount">{{ foodAmountLabel(food) }}</td>
           <td class="calories">{{ food.calories }} kcal</td>
+          <td class="nutrient">
+            <span>蛋白质</span>{{ food.proteinGrams == null ? '—' : `${food.proteinGrams} g` }}
+          </td>
+          <td class="nutrient">
+            <span>碳水</span>{{ food.carbsGrams == null ? '—' : `${food.carbsGrams} g` }}
+          </td>
           <td class="meal-types">{{ food.meals.map((item) => MEALS[item]).join('、') }}</td>
           <td class="food-rating"><span :class="food.rating">{{ FOOD_RATINGS[food.rating] }}</span></td>
+          <td class="food-note" :class="{ empty: !food.note }">
+            <span :title="food.note">{{ food.note || '—' }}</span>
+          </td>
           <td class="food-tools">
             <div class="meal-actions">
               <button type="button" class="planner-button" :disabled="unavailable || selectedFoods.length > 0"
-                :aria-label="'记录到当天 ' + food.name" @click="emit('record', [food], meal)">记录到当天</button>
+                :aria-label="'记录 ' + food.name" @click="emit('record', [food], meal)">记录</button>
               <button type="button" class="planner-button icon-button" :disabled="unavailable"
                 :aria-label="'编辑 ' + food.name" title="编辑" @click="editor = { action: 'edit', food }">
                 <Pencil aria-hidden="true" />
@@ -154,10 +174,10 @@ function clearSelection() {
       <span role="status">已选 {{ selectedFoods.length }} 项</span>
       <button type="button" class="planner-button" :disabled="busy" @click="clearSelection">清空选择</button>
       <button type="button" class="planner-button primary" :disabled="unavailable"
-        @click="emit('record', selectedFoods, meal)">记录到当天</button>
+        @click="emit('record', selectedFoods, meal)">记录</button>
     </div>
     <FoodEditor v-if="editor" :action="editor.action" :food="editor.food" :save-food="saveFood" :delete-food="deleteFood"
-      :busy="busy" :mutation-error="mutationError"
+      :busy="busy" :mutation-error="mutationError" :needs-migration="needsMigration"
       @close="editor = null" @saved="finishEdit" />
   </section>
 </template>
@@ -171,6 +191,8 @@ function clearSelection() {
   gap: 8px;
 }
 .meal-actions { justify-content: end; }
+.goal-summary { color: var(--dp-sub); font-size: 13px; overflow-wrap: anywhere; }
+#app .record-heading .goal-summary { margin-inline-start: auto; }
 .food-filters {
   display: grid;
   align-items: center;
@@ -201,7 +223,7 @@ function clearSelection() {
 #app .food-table td { vertical-align: middle; }
 .food-table tr.chosen { background: var(--dp-column); }
 .food-name {
-  width: 30%;
+  width: 16%;
   font-weight: 620;
   overflow-wrap: anywhere;
 }
@@ -216,8 +238,11 @@ function clearSelection() {
 .amount,
 .meal-types { color: var(--dp-sub); }
 .amount,
+.nutrient,
 .calories { overflow-wrap: anywhere; }
 .calories { font-weight: 620; }
+.nutrient { min-width: 52px; }
+.nutrient span { display: none; }
 .food-rating span {
   display: inline-block;
   padding: 3px 8px;
@@ -239,6 +264,18 @@ function clearSelection() {
   color: var(--dp-danger);
   background: light-dark(#fae6df, #503632);
 }
+.food-note {
+  width: 18%;
+  color: var(--dp-sub);
+}
+.food-note span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .food-tools { width: 1%; }
 .food-tools .meal-actions { gap: 4px; }
 #app .food-tools .icon-button {
@@ -259,6 +296,7 @@ function clearSelection() {
 }
 .selection-bar span { margin-inline-end: auto; color: var(--dp-accent); }
 @media (max-width: 760px) {
+  #app .record-heading .goal-summary { order: 1; width: 100%; margin: 0; font-size: 12px; }
   .food-filters { grid-template-columns: minmax(0, 1fr) auto; }
   .record-presets { grid-column: 1 / -1; }
   .record-presets button { flex: 1; }
@@ -266,7 +304,7 @@ function clearSelection() {
   .food-table thead { display: none; }
   .food-table tr {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: fit-content(62%) minmax(0, 1fr) auto;
     align-items: center;
     gap: 4px 10px;
     border-top: 1px solid var(--dp-line);
@@ -279,7 +317,12 @@ function clearSelection() {
   }
   .food-name { grid-column: 1 / 3; font-size: 14px; }
   .food-rating { grid-row: 1; grid-column: 3; text-align: end; }
+  .calories, .nutrient + .nutrient { grid-column: 2 / -1; }
+  .nutrient span { display: inline; color: var(--dp-sub); margin-inline-end: 6px; }
   .meal-types { grid-column: 1 / -1; font-size: 12px; }
+  .food-note { grid-column: 1 / -1; min-width: 0; font-size: 12px; }
+  .food-note.empty { display: none; }
+  .food-note span::before { content: '备注　'; font-weight: 600; }
   .food-tools { grid-column: 1 / -1; }
   .food-tools .meal-actions button:first-child { margin-inline-end: auto; }
 }

@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { FOOD_RATINGS, FOOD_UNITS, MEALS, validateFood, type Food } from '../domain/meals'
+import { computed, ref } from 'vue'
+import {
+  FOOD_RATINGS, FOOD_UNITS, MEALS, MEASURE_UNITS, foodAmountLabel, isCountUnit, validateFood,
+  type Food, type MeasureUnit,
+} from '../domain/meals'
 import MealDialog from './MealDialog.vue'
 
 const props = defineProps<{
   action: 'create' | 'edit' | 'delete'
   food: Food
+  needsMigration: boolean
   busy: boolean
   mutationError: string
   saveFood: (food: Food, editing: boolean) => Promise<boolean>
@@ -17,11 +21,28 @@ const title = { create: '新增食物', edit: '编辑食物', delete: '删除食
 const deleting = props.action === 'delete'
 const draft = ref({ ...props.food, meals: [...props.food.meals] })
 const calories = ref<number | ''>(props.action === 'create' ? '' : props.food.calories)
+const proteinGrams = ref<number | ''>(props.food.proteinGrams ?? '')
+const carbsGrams = ref<number | ''>(props.food.carbsGrams ?? '')
+const netAmount = ref<number | ''>(props.food.netAmount ?? '')
+const netUnit = ref<MeasureUnit>(props.food.netUnit ?? '克')
 const formError = ref('')
+const preparedFood = computed<Food>(() => {
+  const perUnit = isCountUnit(draft.value.unit) && netAmount.value !== '' ? netAmount.value : null
+  return {
+    ...draft.value,
+    name: draft.value.name.trim(),
+    note: draft.value.note?.trim() ?? '',
+    calories: Number(calories.value),
+    proteinGrams: proteinGrams.value === '' ? null : proteinGrams.value,
+    carbsGrams: carbsGrams.value === '' ? null : carbsGrams.value,
+    netAmount: perUnit,
+    netUnit: perUnit === null ? null : netUnit.value,
+  }
+})
 
 async function submit() {
   if (props.busy) return
-  const food = { ...draft.value, name: draft.value.name.trim(), calories: Number(calories.value) }
+  const food = preparedFood.value
   formError.value = deleting ? '' : validateFood(food)
   if (formError.value) return
 
@@ -42,7 +63,7 @@ async function submit() {
           <span>食物名称</span>
           <input v-model="draft.name" type="text" required autofocus :disabled="busy">
         </label>
-        <div class="nutrition">
+        <div class="serving">
           <label class="record-field">
             <span>份量</span>
             <input v-model.number="draft.amount" type="number" inputmode="decimal" min="0" step="any" required :disabled="busy">
@@ -53,11 +74,37 @@ async function submit() {
               <option v-for="unit in FOOD_UNITS" :key="unit" :value="unit">{{ unit }}</option>
             </select>
           </label>
+        </div>
+        <div v-if="isCountUnit(draft.unit) && (!needsMigration || food.netUnit)" class="serving">
+          <label class="record-field">
+            <span>每{{ draft.unit }}净含量（选填）</span>
+            <input v-model.number="netAmount" type="number" inputmode="decimal" min="0" step="any" :disabled="busy">
+          </label>
+          <label class="record-field">
+            <span>净含量单位</span>
+            <select v-model="netUnit" :disabled="busy">
+              <option v-for="unit in MEASURE_UNITS" :key="unit" :value="unit">{{ unit }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="nutrition">
           <label class="record-field">
             <span>对应热量 (kcal)</span>
             <input v-model.number="calories" type="number" inputmode="decimal" min="0" step="any" required :disabled="busy">
           </label>
+          <label v-if="!needsMigration || food.proteinGrams != null" class="record-field">
+            <span>蛋白质 (g)</span>
+            <input v-model.number="proteinGrams" type="number" inputmode="decimal" min="0" step="any" placeholder="选填" :disabled="busy">
+          </label>
+          <label v-if="!needsMigration || food.carbsGrams != null" class="record-field">
+            <span>碳水 (g)</span>
+            <input v-model.number="carbsGrams" type="number" inputmode="decimal" min="0" step="any" placeholder="选填" :disabled="busy">
+          </label>
         </div>
+        <p v-if="isCountUnit(draft.unit) && draft.amount > 0 && draft.amount !== 1"
+          class="form-message" aria-live="polite">
+          以上数值为 {{ foodAmountLabel(preparedFood) }} 的合计。
+        </p>
         <fieldset class="form-group" :disabled="busy">
           <legend>适用餐次（可多选）</legend>
           <div class="choices">
@@ -76,6 +123,10 @@ async function submit() {
             </label>
           </div>
         </fieldset>
+        <label v-if="!needsMigration || food.note" class="record-field">
+          <span>备注（选填）</span>
+          <textarea v-model="draft.note" name="note" rows="2" :disabled="busy"></textarea>
+        </label>
       </template>
       <p v-if="formError" class="record-error" role="alert">{{ formError }}</p>
       <div class="sheet-actions">
@@ -90,13 +141,14 @@ async function submit() {
 
 <style scoped>
 .confirm-delete { overflow-wrap: anywhere; }
-.nutrition {
+textarea { resize: vertical; }
+.nutrition, .serving {
   display: flex;
   gap: 8px;
 }
-.nutrition .record-field { flex: 1; }
-.nutrition .record-field:nth-child(2) { flex: 0 0 24%; }
-.nutrition .record-field:last-child { flex: 1.3; }
+.nutrition .record-field, .serving .record-field { flex: 1; }
+.nutrition .record-field:first-child { flex: 1.2; }
+.serving .record-field:last-child { flex: 0 0 max(28%, 78px); }
 
 .choices {
   --activity-ink: var(--dp-accent);

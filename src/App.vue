@@ -15,7 +15,7 @@ import { useChallenges } from './composables/useChallenges'
 import { useMeals } from './composables/useMeals'
 import { usePlanner } from './composables/usePlanner'
 import { usePlannerAuth } from './composables/usePlannerAuth'
-import { entryFromFood, type Food, type MealEntry, type MealType } from './domain/meals'
+import { entryFromFood, type Food, type MealEntry, type MealGoal, type MealType } from './domain/meals'
 import { cloudCatalogRepository, localCatalogRepository } from './repositories/catalogRepository'
 import { cloudChallengeRepository, localChallengeRepository } from './repositories/challengeRepository'
 import { cloudMealRepository, localMealRepository } from './repositories/mealRepository'
@@ -52,9 +52,9 @@ const challengesVisible = computed(() => mode.value === 'challenges')
 const challenges = useChallenges(repositories, challengesVisible, today, checkinRevision)
 const mealView = computed(() => {
   if (mode.value === 'meals') return 'foods'
-  return calendarVisible.value && selected.value <= today.value ? selected.value : null
+  return calendarVisible.value ? selected.value : null
 })
-const meals = useMeals(computed(() => repositories.value?.meals ?? null), mealView)
+const meals = useMeals(computed(() => repositories.value?.meals ?? null), mealView, today)
 const recordingDate = ref<string | null>(null)
 const mealDialog = shallowRef<{ kind: 'goal' } | { kind: 'new' | 'edit'; entries: MealEntry[] } | null>(null)
 
@@ -92,7 +92,8 @@ async function removeMeal(id: string) {
   if (await meals.deleteEntry(id)) mealDialog.value = null
 }
 
-async function saveGoal(goal: number | null) {
+async function saveGoal(goal: MealGoal | null) {
+  updateToday()
   if (await meals.setGoal(goal)) mealDialog.value = null
 }
 
@@ -192,6 +193,7 @@ onUnmounted(() => {
         @create="challenges.create" @remove="challenges.remove" @check="challenges.check"
         @retry="challenges.refresh()" @retry-catalog="catalog.refresh()" />
       <MealsView v-else-if="mode === 'meals'" :foods="meals.foods.value" :goal="meals.goal.value"
+        :needs-migration="meals.needsMigration.value"
         :loading="meals.loading.value" :error="meals.error.value" :busy="meals.busy.value"
         :mutation-error="meals.mutationError.value" :save-food="meals.saveFood" :delete-food="meals.deleteFood"
         @record="startMeal" @goal="editGoal" @retry="meals.refresh()" />
@@ -207,6 +209,7 @@ onUnmounted(() => {
         @select="selectDay" @open-day="openDay" @navigate="navigate" @today="selectDay(today)"
         @edit="openEditor" @plan="planSelection" @check="changeCheckin">
         <DailyMeals :date="selected" :today="today" :entries="meals.entries.value" :goal="meals.goal.value"
+          :needs-migration="meals.needsMigration.value"
           :loading="meals.loading.value" :error="meals.error.value" :busy="meals.busy.value"
           @edit="editMeal" @add="chooseFoods" @goal="editGoal" @retry="meals.refresh()" />
       </CalendarView>
@@ -244,7 +247,7 @@ onUnmounted(() => {
   <EventEditor v-if="editor" :date="selected" :event="editor.event" :selection="editor.selection" :events="editorEvents ?? data.events"
     :activities="catalog.data.value.activities" :saving="saving" :error="editorError" @close="closeEditor" @save="changeEvent"
     @remove="changeEvent(null)" @date-change="loadEditorDate" />
-  <MealGoalDialog v-if="mealDialog?.kind === 'goal'" :goal="meals.goal.value" :busy="meals.busy.value"
+  <MealGoalDialog v-if="mealDialog?.kind === 'goal'" :goal="meals.goal.value" :today="today" :busy="meals.busy.value"
     :error="meals.mutationError.value" @close="mealDialog = null" @save="saveGoal" />
   <MealEntryEditor v-else-if="mealDialog" :entries="mealDialog.entries" :editing="mealDialog.kind === 'edit'"
     :today="today" :busy="meals.busy.value" :error="meals.mutationError.value"

@@ -12,7 +12,13 @@
 
 在「配置」中分别新增或编辑活动类型和打卡项目。固定 ID 用于关联日程和历史打卡，改名后各视图会显示新名称。活动可从七种日历配色中选择，新增打卡项目从创建当天开始计入统计。
 
-在「餐食清单」中添加食物，填写每份、每个或指定克数、毫升数对应的热量，按餐次和评级筛选。选好一项或多项后点「记录到当天」，核对日期、餐次和实际食用量，点「确认记录」才会保存。可补录过去的日期。在「当日饮食」中点击一项可修改或删除记录。编辑或删除清单里的食物会保留原有饮食记录及热量。设置每日热量目标后，所有日期都按该目标显示进度。
+在「餐食清单」中添加食物，填写每份、每个或指定克数、毫升数对应的热量，按餐次和评级筛选。新增或编辑食物时可填写备注，以及该份量对应的蛋白质和碳水含量（克）。未填写的营养含量在清单中显示为「—」。选好一项或多项后点「记录」，核对日期、餐次和实际食用量，点「确认记录」才会保存。可补录过去的日期。在「当日饮食」中点击一项可修改或删除记录。编辑或删除清单里的食物会保留原有饮食记录及热量。
+
+在「餐食清单」顶部或今天的「当日饮食」中设置每日营养目标。热量（kcal）、蛋白质（g）、碳水（g）可单独设置，留空并保存可清除某一项。修改或清除从当天（北京时间）起生效，持续到下次修改。同一天多次修改以最后一次为准。查看或补录过去的饮食时，按当天生效的目标计算进度。升级前的热量目标及其历史保留。
+
+「当日饮食」按实际食用量汇总摄入，显示目标进度和剩余或超出量。记录时会保存食物当时的营养数据，之后编辑餐食清单不会改变历史记录。对于历史记录或未填写营养含量的食物，只合计已知数值并提示缺失项数，缺失的项目不计算剩余量。
+
+按份或个添加食物时，可选填每份或每个的净含量（克或 ml）。例如一份炒饭通常为 300 克、450 kcal，今天这份重 350 克，记餐时把「本次每份」改成 350 克，就会记为 1 份（350 克）、525 kcal，清单里仍为每份 300 克。也可以把食用量单位切到克，直接填写这次吃的总重量。
 
 活动类型的「显示时长」默认关闭。开启并保存后，月历会在该类型的每条日程旁显示分钟数，右侧「当天日程」会在起止时间旁显示时长，「单项记录」的安排明细会在最右侧单列显示每次活动的时长。设置也适用于已有日程。
 
@@ -35,7 +41,7 @@ npm run dev
 
 ## 配置 Supabase
 
-1. 创建一个 [Supabase 项目](https://supabase.com/dashboard/projects)。在 SQL Editor 依次执行[基础迁移](supabase/migrations/20261110000000_create_planner.sql)、[挑战迁移](supabase/migrations/20261110010000_create_challenges.sql)、[配置迁移](supabase/migrations/20261110020000_create_item_catalog.sql)、[配色迁移](supabase/migrations/20261110030000_expand_activity_tones.sql)、[挑战关联迁移](supabase/migrations/20261110040000_link_challenges_to_habits.sql)、[回收站迁移](supabase/migrations/20261125000000_catalog_recycle_bin.sql)、[活动备注迁移](supabase/migrations/20261130000000_add_event_note.sql)、[日期标记迁移](supabase/migrations/20261202000000_create_day_colors.sql)、[活动时长显示迁移](supabase/migrations/20261203000000_add_activity_show_duration.sql)和[餐食迁移](supabase/migrations/20261211000000_create_meals.sql)。已有项目按顺序补跑尚未执行的迁移。配置迁移沿用已有活动与打卡 ID。
+1. 创建一个 [Supabase 项目](https://supabase.com/dashboard/projects)。在 SQL Editor 依次执行[基础迁移](supabase/migrations/20261110000000_create_planner.sql)、[挑战迁移](supabase/migrations/20261110010000_create_challenges.sql)、[配置迁移](supabase/migrations/20261110020000_create_item_catalog.sql)、[配色迁移](supabase/migrations/20261110030000_expand_activity_tones.sql)、[挑战关联迁移](supabase/migrations/20261110040000_link_challenges_to_habits.sql)、[回收站迁移](supabase/migrations/20261125000000_catalog_recycle_bin.sql)、[活动备注迁移](supabase/migrations/20261130000000_add_event_note.sql)、[日期标记迁移](supabase/migrations/20261202000000_create_day_colors.sql)、[活动时长显示迁移](supabase/migrations/20261203000000_add_activity_show_duration.sql)、[餐食迁移](supabase/migrations/20261211000000_create_meals.sql)、[每份净含量迁移](supabase/migrations/20261211010000_add_serving_measurements.sql)、[热量目标历史迁移](supabase/migrations/20261211020000_track_calorie_goal_history.sql)、[食物备注迁移](supabase/migrations/20261211030000_add_food_note.sql)、[食物营养字段迁移](supabase/migrations/20261211040000_add_food_nutrients.sql)和[每日营养目标迁移](supabase/migrations/20261211050000_add_daily_nutrition_goals.sql)。已有项目按顺序补跑尚未执行的迁移。配置迁移沿用已有活动与打卡 ID。
 2. 在 [GitHub OAuth Apps](https://github.com/settings/developers) 新建 OAuth App。Homepage URL 填将使用的站点地址，例如 `https://<你的用户名>.github.io/day-planner/`。Authorization callback URL 填 Supabase 的 GitHub provider 页面给出的地址，通常是 `https://<project-ref>.supabase.co/auth/v1/callback`。
 3. 在 Supabase 的 **Authentication → Sign In / Providers** 启用 GitHub，填 Client ID 和 Client Secret。Client Secret 只保存在 Supabase。个人项目保留 GitHub 登录，关闭其他登录方式和匿名登录。
 4. 在 **Authentication → URL Configuration** 将 Site URL 设为 GitHub Pages 站点地址。把带结尾斜杠的站点地址和实际用于本机调试的地址加入 Redirect URLs，例如 `http://localhost:5173/`。如果终端实际使用 `127.0.0.1` 或不同端口，也把那个完整地址加进去。
@@ -60,6 +66,8 @@ values ('你的 Supabase 用户 UUID'::uuid);
 点「重新验证」或重新打开页面即可开始使用。回到 Authentication 设置关闭 **Allow new users to sign up**。`planner_private.owner` 只接受一个账号，RLS 会校验每条数据的所有者。
 
 ## 发布到 GitHub Pages
+
+GitHub Pages 只部署前端，不执行 SQL。旧版餐食数据库仍支持查看、添加和编辑普通餐食。请按顺序补齐上面的餐食迁移并刷新页面，以启用净含量、备注、营养字段和每日目标编辑。旧目标会保留，旧记录没有的营养值会标为未知。
 
 1. 把项目放入自己的公开 GitHub 仓库。在 **Settings → Pages** 把 Source 设为 **GitHub Actions**。
 2. 在 **Settings → Secrets and variables → Actions → Variables** 添加 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_PUBLISHABLE_KEY` 两个仓库变量。

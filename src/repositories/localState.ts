@@ -1,13 +1,18 @@
 import { defaultCatalog, type PlannerCatalog } from '../domain/catalog.ts'
 import type { ChallengeData } from '../domain/challenges.ts'
-import type { Food, MealEntry } from '../domain/meals.ts'
+import type { Food, MealEntry, MealGoal } from '../domain/meals.ts'
 import type { PlannerData } from '../domain/planner.ts'
 
 export interface LocalState {
   catalog: PlannerCatalog
   planner: PlannerData
   challenges: ChallengeData
-  meals: { foods: Food[]; entries: MealEntry[]; goal: number | null }
+  meals: {
+    foods: Food[]
+    entries: MealEntry[]
+    goal: number | null
+    goalHistory?: Record<string, MealGoal | number | null>
+  }
 }
 
 const key = 'day-planner.state.v2'

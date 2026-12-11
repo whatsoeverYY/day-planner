@@ -1,10 +1,10 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
-import type { Food, MealEntry } from '../domain/meals.ts'
+import type { Food, MealEntry, MealGoal } from '../domain/meals.ts'
 import { MealConflictError, type MealRepository } from '../repositories/mealRepository.ts'
 
 function mealError(error: unknown, fallback: string) {
   if (error && typeof error === 'object' && 'code' in error &&
-      (error.code === 'PGRST205' || error.code === '42P01')) {
+      (error.code === 'PGRST205' || error.code === '42P01' || error.code === 'PGRST204' || error.code === '42703')) {
     return '请先在 Supabase 中运行餐食功能的数据库迁移。'
   }
   return error instanceof MealConflictError ? error.message : fallback
@@ -13,10 +13,12 @@ function mealError(error: unknown, fallback: string) {
 export function useMeals(
   repository: Readonly<Ref<MealRepository | null>>,
   view: Readonly<Ref<string | null>>, // 'foods' for the list, a date for the day panel
+  today: Readonly<Ref<string>>,
 ) {
   const foods = shallowRef<Food[]>([])
   const entries = shallowRef<MealEntry[]>([])
-  const goal = ref<number | null>(null)
+  const goal = shallowRef<MealGoal | null>(null)
+  const needsMigration = ref(false)
   const loading = ref(false)
   const error = ref('')
   const busy = ref(false)
@@ -32,11 +34,12 @@ export function useMeals(
     const current = () => revision === request && repository.value === source && target === view.value
     try {
       const [dailyGoal, list, records] = await Promise.all([
-        source.readGoal(),
+        source.readGoal(target === 'foods' ? today.value : target),
         target === 'foods' ? source.readFoods() : [],
-        target === 'foods' ? [] : source.readEntries(target),
+        target === 'foods' || target > today.value ? [] : source.readEntries(target),
       ])
       if (!current()) return
+      needsMigration.value = Boolean(source.needsMigration)
       goal.value = dailyGoal
       foods.value = list
       entries.value = records
@@ -49,12 +52,13 @@ export function useMeals(
   }
 
   watch(repository, () => {
-    goal.value = null
     busy.value = false
+    needsMigration.value = false
   })
-  watch([repository, view], () => {
+  watch([repository, view, today], () => {
     foods.value = []
     entries.value = []
+    goal.value = null
     loading.value = false
     error.value = ''
     mutationError.value = ''
@@ -117,14 +121,14 @@ export function useMeals(
     })
   }
 
-  function setGoal(value: number | null) {
-    return mutate(source => source.setGoal(value), '保存热量目标失败，请重试。', () => {
-      goal.value = value
+  function setGoal(value: MealGoal | null) {
+    return mutate(source => source.setGoal(value), '保存每日目标失败，请重试。', () => {
+      if (view.value === 'foods' || view.value === today.value) goal.value = value
     })
   }
 
   return {
-    foods, entries, goal, loading, error, busy, mutationError,
+    foods, entries, goal, needsMigration, loading, error, busy, mutationError,
     refresh, saveFood, deleteFood, saveEntries, deleteEntry, setGoal,
   }
 }
