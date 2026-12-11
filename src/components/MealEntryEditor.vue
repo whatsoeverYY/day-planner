@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  MEALS, NUTRITION_METRICS, displayGrams, displayedCount, entryAmountLabel, entryCalories, foodAmountLabel, netQuantity, nutritionTotals,
+  MEALS, NUTRITION_METRICS, displayGrams, displayedCount, entryAmountLabel, foodAmountLabel, netQuantity, nutritionTotals,
   validateEntry, type MealEntry,
 } from '../domain/meals'
 import MealDialog from './MealDialog.vue'
+import MealNutritionValues from './MealNutritionValues.vue'
 
 const props = defineProps<{
   entries: MealEntry[]
@@ -76,7 +77,7 @@ function save() {
       </fieldset>
       <section class="portions" aria-labelledby="portion-heading">
         <h3 id="portion-heading">实际食用量</h3>
-        <div v-for="entry in portions" :key="entry.id" class="portion" :class="{ measured: entry.netUnit }">
+        <div v-for="entry in portions" :key="entry.id" class="portion">
           <div class="food-label">
             <strong>{{ entry.name }}</strong>
             <small>{{ referenceLabel(entry) }} · {{ entry.baseCalories }} kcal</small>
@@ -91,7 +92,10 @@ function save() {
             </select>
             <span v-else>{{ entry.unit }}</span>
           </div>
-          <span class="portion-energy">{{ validateEntry(entry) ? '—' : entryCalories(entry) }} kcal</span>
+          <div class="portion-values">
+            <span v-if="validateEntry(entry)">—</span>
+            <MealNutritionValues v-else :entries="[entry]" :name="entry.name" />
+          </div>
           <div v-if="entry.netUnit" class="net-details">
             <label v-if="!entry.byNet">
               本次每{{ entry.unit }}
@@ -142,11 +146,12 @@ function save() {
 .meal-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 .type-option { --activity-ink: var(--dp-accent); --activity-bg: var(--dp-select); }
 #app #portion-heading { font-size: 12px; font-weight: 400; }
+.portions { container-type: inline-size; }
 .portion {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 48%);
   align-items: center;
-  gap: 10px;
+  gap: 6px 8px;
   padding: 10px 0;
   border-bottom: 1px solid var(--dp-grid);
 }
@@ -172,7 +177,11 @@ function save() {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.portion-energy { min-width: 68px; text-align: right; font-size: 13px; }
+.portion-values { grid-area: 1 / 2 / 3; display: flex; justify-content: end; color: var(--dp-sub); }
+@container (max-width: 315px) {
+  .portion { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .portion-values { grid-area: auto; }
+}
 .meal-total {
   display: flex;
   flex-wrap: wrap;
@@ -195,12 +204,7 @@ function save() {
 .meal-total strong { font-size: 17px; }
 #app .portion input { width: 82px; text-align: right; }
 @media (max-width: 420px) {
-  .portion { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
-  .food-label { grid-row: span 2; }
-  .portion-energy { color: var(--dp-accent); }
   .sheet-actions { flex-wrap: wrap; }
-  .measured .food-label { grid-column: 1 / -1; grid-row: auto; }
-  .measured .portion-energy { text-align: end; }
-  .measured .converted { margin-inline-start: 0; flex-basis: 100%; }
+  .converted { margin-inline-start: 0; flex-basis: 100%; }
 }
 </style>

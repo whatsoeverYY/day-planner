@@ -15,7 +15,7 @@ import { useChallenges } from './composables/useChallenges'
 import { useMeals } from './composables/useMeals'
 import { usePlanner } from './composables/usePlanner'
 import { usePlannerAuth } from './composables/usePlannerAuth'
-import { entryFromFood, type Food, type MealEntry, type MealGoal, type MealType } from './domain/meals'
+import { entryFromFood, totalCalories, type Food, type MealEntry, type MealGoal, type MealType } from './domain/meals'
 import { cloudCatalogRepository, localCatalogRepository } from './repositories/catalogRepository'
 import { cloudChallengeRepository, localChallengeRepository } from './repositories/challengeRepository'
 import { cloudMealRepository, localMealRepository } from './repositories/mealRepository'
@@ -55,16 +55,25 @@ const mealView = computed(() => {
   return calendarVisible.value ? selected.value : null
 })
 const meals = useMeals(computed(() => repositories.value?.meals ?? null), mealView, today)
-const recordingDate = ref<string | null>(null)
+const showMeals = ref(false)
+const mealSummary = computed(() => {
+  if (selected.value > today.value) return ''
+  if (meals.loading.value) return '读取中…'
+  if (meals.error.value) return '读取失败'
+  const entries = meals.entries.value
+  return entries.length ? `${totalCalories(entries)} kcal` : '未记录'
+})
+const recordingFrom = ref<{ date: string; mode: 'day' | 'week' | 'month' } | null>(null)
 const mealDialog = shallowRef<{ kind: 'goal' } | { kind: 'new' | 'edit'; entries: MealEntry[] } | null>(null)
 
 function chooseFoods() {
-  recordingDate.value = selected.value
+  if (mode.value !== 'day' && mode.value !== 'week' && mode.value !== 'month') return
+  recordingFrom.value = { date: selected.value, mode: mode.value }
   mode.value = 'meals'
 }
 
 function startMeal(foods: Food[], filter: MealType | null) {
-  const date = recordingDate.value ?? today.value
+  const date = recordingFrom.value?.date ?? today.value
   const first = foods[0]
   const meal = filter ?? first.meals.find(type => foods.every(food => food.meals.includes(type))) ?? first.meals[0]
   meals.mutationError.value = ''
@@ -85,7 +94,13 @@ async function saveMeal(entries: MealEntry[]) {
   const editing = mealDialog.value?.kind === 'edit'
   if (!await meals.saveEntries(entries, editing)) return
   mealDialog.value = null
-  if (!editing || selected.value !== entries[0].date) openDay(entries[0].date)
+  const date = entries[0].date
+  const origin = editing ? mode.value : recordingFrom.value?.mode
+  // The compact week has no detail panel. Open the full day if the screen narrowed while logging.
+  selectDay(date)
+  mode.value = origin === 'month' || (origin === 'week' && !window.matchMedia('(max-width: 560px)').matches)
+    ? origin : 'day'
+  showMeals.value = true
 }
 
 async function removeMeal(id: string) {
@@ -97,12 +112,14 @@ async function saveGoal(goal: MealGoal | null) {
   if (await meals.setGoal(goal)) mealDialog.value = null
 }
 
-watch(mode, (value) => {
-  if (value !== 'meals') recordingDate.value = null
-})
+watch(mode, (value, previous) => {
+  if (value !== 'meals') recordingFrom.value = null
+  if (previous === 'day' || (value !== 'week' && value !== 'month')) showMeals.value = false
+}, { flush: 'sync' })
 watch(repositories, () => {
   mealDialog.value = null
-  recordingDate.value = null
+  recordingFrom.value = null
+  showMeals.value = false
 }, { flush: 'sync' })
 
 watch(userId, closeEditor, { flush: 'sync' })
@@ -201,7 +218,8 @@ onUnmounted(() => {
         :loading="catalog.loading.value" :error="catalog.error.value" :busy="catalog.busy.value"
         :get-impact="catalog.getImpact" :change-state="catalog.changeState"
         :mutation-error="catalog.mutationError.value" @save="catalog.save" @retry="catalog.refresh()" />
-      <CalendarView v-else :mode="mode" :selected="selected" :today="today" :loading="loading"
+      <CalendarView v-else v-slot="{ compact }" :mode="mode" :selected="selected" :today="today" :loading="loading"
+        v-model:show-meals="showMeals" :meal-summary="mealSummary"
         :is-date-ready="isDateReady" @month-window="setMonthWindow"
         :events="data.events" :checkins="shownCheckins" :calendar-ready="calendarReady" :pending-habits="pendingHabits"
         :day-colors="shownDayColors" :day-color-pending="dayColorPending" @mark="changeDayColor"
@@ -209,6 +227,7 @@ onUnmounted(() => {
         @select="selectDay" @open-day="openDay" @navigate="navigate" @today="selectDay(today)"
         @edit="openEditor" @plan="planSelection" @check="changeCheckin">
         <DailyMeals :date="selected" :today="today" :entries="meals.entries.value" :goal="meals.goal.value"
+          :compact="compact" :day-view="mode === 'day'" @open="showMeals = true" @back="showMeals = false"
           :needs-migration="meals.needsMigration.value"
           :loading="meals.loading.value" :error="meals.error.value" :busy="meals.busy.value"
           @edit="editMeal" @add="chooseFoods" @goal="editGoal" @retry="meals.refresh()" />

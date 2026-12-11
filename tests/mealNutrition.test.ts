@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { entryFromFood, nutritionProgress, nutritionTotals, type Food } from '../src/domain/meals.ts'
+import { entryFromFood, mealNutritionLabels, nutritionProgress, nutritionTotals, type Food } from '../src/domain/meals.ts'
 
 const food: Food = {
   id: 'rice', name: '牛肉饭', amount: 2, unit: '份', netAmount: 300, netUnit: '克',
   meals: ['lunch'], rating: 'recommended', calories: 900, proteinGrams: 48, carbsGrams: 120,
 }
 const entry = entryFromFood(food, '2026-12-11', 'lunch')
+
+test('diary labels use actual portions and flag incomplete meal totals per nutrient', () => {
+  const halfServing = { ...entry, amount: 0.5, netAmount: 350 }
+  const side = { ...entry, baseCalories: 0, baseProteinGrams: null, baseCarbsGrams: 0 }
+  assert.deepEqual(mealNutritionLabels([halfServing]), ['262.5kcal', '14g', '35g'])
+  assert.deepEqual(mealNutritionLabels([side]), ['0kcal', '—', '0g'])
+  assert.deepEqual(mealNutritionLabels([halfServing, side]), ['262.5kcal', '已知 14g', '35g'])
+  assert.deepEqual(mealNutritionLabels([side, { ...side, baseCarbsGrams: undefined }]),
+    ['0kcal', '—', '已知 0g'])
+})
 
 test('fractional gram targets are compared with unrounded intake, including sub-centigram amounts', () => {
   const progress = nutritionProgress([{ ...entry, baseProteinGrams: 12.345, baseCarbsGrams: 0.004 }],

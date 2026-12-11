@@ -163,6 +163,16 @@ export function nutritionTotals(entries: MealEntry[]) {
   }
 }
 
+export function mealNutritionLabels(entries: MealEntry[]) {
+  const totals = nutritionTotals(entries)
+  return NUTRITION_METRICS.map(({ key, unit }) => {
+    const { total, missing } = totals[key]
+    if (total === null) return '—'
+    const value = key === 'calories' ? total : displayGrams(total)
+    return `${missing ? '已知 ' : ''}${value}${unit}`
+  })
+}
+
 export function nutritionProgress(entries: MealEntry[], goal: MealGoal | null) {
   const totals = nutritionTotals(entries)
   return NUTRITION_METRICS.map((metric) => {

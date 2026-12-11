@@ -24,6 +24,7 @@ import {
 
 const props = defineProps<{
   mode: 'day' | 'week' | 'month'
+  mealSummary: string
   selected: string
   today: string
   activities: ActivityDefinition[]
@@ -37,6 +38,8 @@ const props = defineProps<{
   dayColorPending: boolean
   pendingHabits: Habit[]
 }>()
+
+const showMeals = defineModel<boolean>('showMeals', { required: true })
 
 const emit = defineEmits<{
   select: [date: string]
@@ -336,6 +339,10 @@ async function selectMonthDay(date: string) {
 
     <CalendarDayPanel
       ref="dayPanel"
+      v-model:show-meals="showMeals"
+      v-slot="{ compact }"
+      :day-view="mode === 'day'"
+      :meal-summary="mealSummary"
       :day="selectedDay"
       :today="today"
       :show-year="mode === 'month' && browsedMonth.slice(0, 4) !== selected.slice(0, 4)"
@@ -350,7 +357,7 @@ async function selectMonthDay(date: string) {
       @check="(habit, checked) => emit('check', habit, checked)"
       @mark="emit('mark', $event)"
     >
-      <slot />
+      <slot :compact="compact" />
     </CalendarDayPanel>
   </div>
 </template>
