@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, Pencil, Plus, Utensils } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import MealNutritionValues from './MealNutritionValues.vue'
 import {
   MEALS, entryAmountLabel, goalLabel, nutritionProgress,
@@ -24,17 +24,38 @@ const emit = defineEmits<{
   open: []
   back: []
   edit: [entry: MealEntry]
-  add: []
+  add: [meal: MealType]
   goal: []
   retry: []
 }>()
 
-const groups = computed(() => (Object.keys(MEALS) as MealType[]).map(meal => ({
+const activeMeal = defineModel<MealType | null>('activeMeal', { required: true })
+const tabsId = useId()
+const mealTypes = Object.keys(MEALS) as MealType[]
+const groups = computed(() => mealTypes.map(meal => ({
   meal, items: props.entries.filter(entry => entry.meal === meal),
 })))
+const current = computed(() => groups.value.find(group => group.meal === activeMeal.value)
+  ?? groups.value.find(group => group.items.length) ?? groups.value[0])
 const mealCount = computed(() => groups.value.filter(group => group.items.length > 0).length)
 const progress = computed(() => nutritionProgress(props.entries, props.goal))
 const diary = ref<HTMLElement | null>(null)
+
+function navigateTabs(event: KeyboardEvent) {
+  const index = mealTypes.indexOf(current.value.meal)
+  const count = mealTypes.length
+  let next: number
+  switch (event.key) {
+    case 'ArrowRight': next = (index + 1) % count; break
+    case 'ArrowLeft': next = (index + count - 1) % count; break
+    case 'Home': next = 0; break
+    case 'End': next = count - 1; break
+    default: return
+  }
+  event.preventDefault()
+  activeMeal.value = mealTypes[next]
+  document.getElementById(tabsId + '-' + mealTypes[next])?.focus({ preventScroll: true })
+}
 
 // The loading state can fit below the calendar while the actual records cannot.
 watch(() => props.loading, (loading) => {
@@ -51,7 +72,7 @@ watch(() => props.loading, (loading) => {
       <button type="button" data-page-toggle class="planner-button return-day" @click="emit('back')">
         <ChevronLeft :size="15" aria-hidden="true" />{{ dayView ? '返回概览' : '返回日程' }}
       </button>
-      <button v-if="date <= today" type="button" class="planner-button primary add-meal" :disabled="busy" @click="emit('add')">
+      <button v-if="date <= today" type="button" class="planner-button primary add-meal" :disabled="busy" @click="emit('add', current.meal)">
         <Plus :size="14" aria-hidden="true" />{{ date === today ? '记一餐' : '补记一餐' }}
       </button>
     </div>
@@ -100,25 +121,34 @@ watch(() => props.loading, (loading) => {
           </div>
         </div>
       </div>
-      <p v-else class="empty-agenda">暂无饮食记录</p>
-      <div v-if="!compact && entries.length" class="meal-groups">
-        <div v-for="group in groups" :key="group.meal" class="meal-group">
-          <h4>
-            {{ MEALS[group.meal] }}
-            <MealNutritionValues v-if="group.items.length" :entries="group.items" :name="MEALS[group.meal] + '合计'" />
-            <span v-else>暂无记录</span>
+      <p v-else-if="compact" class="empty-agenda">暂无饮食记录</p>
+      <template v-if="!compact">
+        <div role="tablist" class="meal-tabs" aria-label="选择餐次" @keydown="navigateTabs">
+          <button v-for="group in groups" :key="group.meal" :id="tabsId + '-' + group.meal"
+            type="button" role="tab" :aria-controls="tabsId + '-panel'" :aria-label="MEALS[group.meal]"
+            :aria-selected="current.meal === group.meal" :tabindex="current.meal === group.meal ? 0 : -1"
+            :aria-description="group.items.length ? group.items.length + ' 项' : '暂无记录'"
+            @click="activeMeal = group.meal">
+            {{ MEALS[group.meal] }}<small v-if="group.items.length">{{ group.items.length }}</small>
+          </button>
+        </div>
+        <div class="meal-group" role="tabpanel" :id="tabsId + '-panel'" :aria-labelledby="tabsId + '-' + current.meal">
+          <h4 v-if="current.items.length">
+            {{ MEALS[current.meal] }}合计
+            <MealNutritionValues :entries="current.items" :name="MEALS[current.meal] + '合计'" />
           </h4>
-          <div v-for="item in group.items" :key="item.id" class="meal-item">
-            <button type="button" class="item-detail" :disabled="busy" @click="emit('edit', item)">
-              <span class="dp-sr-only">编辑{{ MEALS[group.meal] }}记录</span>
+          <p v-else class="empty-agenda">{{ MEALS[current.meal] }}暂无记录</p>
+          <button v-for="item in current.items" :key="item.id" type="button" class="meal-item"
+            :disabled="busy" @click="emit('edit', item)">
+            <span class="dp-sr-only">编辑{{ MEALS[current.meal] }}记录</span>
+            <span class="item-detail">
               <span>{{ item.name }}</span>
               <small>{{ entryAmountLabel(item) }}</small>
-              <span class="item-pencil"><Pencil :size="14" aria-hidden="true" /></span>
-            </button>
-            <MealNutritionValues :entries="[item]" :name="item.name" />
-          </div>
+            </span>
+            <MealNutritionValues inline :entries="[item]" />
+          </button>
         </div>
-      </div>
+      </template>
     </template>
     <button v-if="compact" class="planner-button view-meals" type="button" data-page-toggle @click="emit('open')">
       查看饮食<ChevronRight :size="15" aria-hidden="true" />
@@ -132,7 +162,7 @@ watch(() => props.loading, (loading) => {
 }
 
 .daily-meals.compact { align-self: start; }
-.compact .meal-summary { justify-content: space-between; font-size: 13px; }
+.compact .meal-summary { font-size: 13px; }
 .compact .goal-value { margin-inline-start: auto; }
 .compact .goal-status { flex-basis: 100%; }
 .compact .nutrition-summary { gap: 11px; }
@@ -180,9 +210,8 @@ watch(() => props.loading, (loading) => {
 
 .meal-summary,
 .goal-progress,
-.meal-group h4 > span,
 .item-detail small,
-.meal-item { color: var(--dp-sub); }
+.meal-item .nutrition-values { color: var(--dp-sub); }
 
 .meal-summary strong {
   font-size: 16px;
@@ -190,7 +219,7 @@ watch(() => props.loading, (loading) => {
 }
 
 #app .goal-button,
-#app .item-detail {
+#app .meal-item {
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -207,7 +236,8 @@ watch(() => props.loading, (loading) => {
   font-size: 12px;
 }
 
-#app :is(.item-detail,.goal-button):hover { background: var(--dp-select); }
+#app .meal-item:enabled:is(:hover,:focus-visible),
+#app .goal-button:enabled:is(:hover,:focus-visible) { background: var(--dp-select); }
 
 .section-heading { flex-wrap: wrap; }
 .meal-count { margin-inline-start: 4px; }
@@ -239,69 +269,74 @@ watch(() => props.loading, (loading) => {
 .over .goal-status { color: var(--dp-danger); }
 .over .goal-track div { background: var(--dp-danger); }
 
-.meal-groups {
+.meal-tabs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px 18px;
-  margin-top: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin: 16px 0 6px;
+  padding: 3px;
+  background: var(--dp-bg);
+  border-radius: 9px;
 }
 
-.meal-group { container-type: inline-size; --edit-width: 26px; }
+#app .meal-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 3px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dp-sub);
+  font-size: 13px;
+}
+#app .meal-tabs [aria-selected=false]:hover { background: var(--dp-select); }
+#app .meal-tabs [aria-selected=true] {
+  color: var(--dp-on-accent);
+  background: var(--dp-accent);
+  font-weight: 600;
+}
+.meal-tabs small { font-size: 11px; }
+.meal-group .empty-agenda { text-align: center; }
 .meal-group h4 {
   margin: 0;
-  padding: 4px var(--edit-width) 4px 2px;
-  border-top: 1px solid var(--dp-grid);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--dp-grid);
   font-size: 13px;
   min-height: 38px;
 }
 
-.meal-group h4 > span { font-size: 12px; font-weight: 500; }
-.meal-group h4 .nutrition-values { color: var(--dp-ink); font-weight: 620; }
+.meal-group h4 .nutrition-values { font-weight: 620; }
 
-.meal-item {
-  position: relative;
+#app .meal-item {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 5px;
-  padding-inline-end: var(--edit-width);
+  min-height: 40px;
+  gap: 2px 6px;
+  padding: 6px;
+  font-size: 13px;
+  text-align: start;
 }
 
-#app .item-detail {
+.item-detail {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  align-content: center;
   gap: 1px 6px;
   min-width: 0;
-  min-height: 34px;
-  padding: 4px 2px;
   overflow-wrap: anywhere;
-  color: var(--dp-ink);
-  text-align: start;
-  font-size: 13px;
-}
-
-.item-pencil {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 0;
-  width: var(--edit-width);
-  display: grid;
-  place-items: center;
-  color: var(--dp-sub);
 }
 
 .item-detail small { font-size: 12px; }
 
-@container (min-width: 890px) {
-  .meal-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@container (max-width: 250px) {
-  .meal-group h4, .meal-item { padding-inline-end: 0; }
-  .meal-group h4 { column-gap: 2px; }
-  #app .item-detail { position: relative; width: 100%; padding-inline-end: var(--edit-width); }
+@container (max-width: 325px) {
+  .meal-group h4, #app .meal-item { padding-inline: 3px; }
+  #app .meal-item { font-size: 12px; column-gap: 4px; }
+  .item-detail { column-gap: 4px; }
 }
 
 @container (max-width: 185px) {
@@ -315,7 +350,6 @@ watch(() => props.loading, (loading) => {
 
 @container (max-width: 225px) {
   .goal-button svg, .section-heading .meal-count { display: none; }
-  #app .add-meal { padding-inline: 5px; }
 }
 
 @container (max-width: 264px) {
@@ -327,7 +361,6 @@ watch(() => props.loading, (loading) => {
 }
 
 @media (pointer: coarse) {
-  .meal-group { --edit-width: 38px; }
-  #app :is(.goal-button,.item-detail) { min-height: 44px; }
+  #app .goal-button, #app .meal-item, #app .meal-tabs button { min-height: 44px; }
 }
 </style>

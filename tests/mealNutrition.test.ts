@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { entryFromFood, mealNutritionLabels, nutritionProgress, nutritionTotals, type Food } from '../src/domain/meals.ts'
+import { entryFromFood, mealNutritionLabels, nutritionProgress, nutritionTotals, suggestedMeal, type Food } from '../src/domain/meals.ts'
 
 const food: Food = {
   id: 'rice', name: '牛肉饭', amount: 2, unit: '份', netAmount: 300, netUnit: '克',
   meals: ['lunch'], rating: 'recommended', calories: 900, proteinGrams: 48, carbsGrams: 120,
 }
 const entry = entryFromFood(food, '2026-12-11', 'lunch')
+
+test('logging from a meal tab prefers that meal only when every selected food supports it', () => {
+  const main: Food = { ...food, meals: ['lunch', 'dinner'] }
+  const side: Food = { ...food, meals: ['breakfast', 'dinner', 'lunch'] }
+  assert.equal(suggestedMeal([main, side], 'dinner'), 'dinner')
+  assert.equal(suggestedMeal([main, side]), 'lunch')
+  assert.equal(suggestedMeal([side, food], 'dinner'), 'lunch')
+  assert.equal(suggestedMeal([main, { ...side, meals: ['snack'] }], 'snack'), 'lunch')
+})
 
 test('diary labels use actual portions and flag incomplete meal totals per nutrient', () => {
   const halfServing = { ...entry, amount: 0.5, netAmount: 350 }

@@ -2,7 +2,10 @@
 import { computed, ref, useId, watchEffect } from 'vue'
 import { NUTRITION_METRICS, mealNutritionLabels, type MealEntry } from '../domain/meals'
 
-const props = defineProps<{ entries: MealEntry[]; name: string }>()
+const props = defineProps<{ entries: MealEntry[] } & (
+  | { inline: true; name?: never }
+  | { inline?: false; name: string }
+)>()
 const values = computed(() => mealNutritionLabels(props.entries))
 const hint = NUTRITION_METRICS.map(metric => metric.label).join(' / ')
 const description = computed(() => NUTRITION_METRICS.map(({ label }, index) => {
@@ -10,7 +13,7 @@ const description = computed(() => NUTRITION_METRICS.map(({ label }, index) => {
   return label + (value === '—' ? '未填' : value)
 }).join('，'))
 
-const trigger = ref<HTMLButtonElement>()
+const trigger = ref<HTMLElement>()
 const tooltipId = useId()
 const visible = ref(false)
 const below = ref(false)
@@ -23,6 +26,11 @@ function showHint() {
 
 function hideHint() {
   visible.value = false
+}
+
+function toggleHint() {
+  if (visible.value) hideHint()
+  else showHint()
 }
 
 function dismissOutside(event: Event) {
@@ -52,16 +60,17 @@ watchEffect(onCleanup => {
 
 <template>
   <span class="nutrition-values">
-    <button ref="trigger" type="button" class="meal-nutrition"
-      :aria-label="name + '，' + description" :aria-describedby="visible ? tooltipId : undefined"
+    <component :is="inline ? 'span' : 'button'" ref="trigger" :type="inline ? undefined : 'button'"
+      class="meal-nutrition" :role="inline ? 'img' : undefined"
+      :aria-label="inline ? description : name + '，' + description" :aria-describedby="visible ? tooltipId : undefined"
       @pointerenter="$event.pointerType === 'mouse' && showHint()"
       @pointerleave="$event.pointerType === 'mouse' && hideHint()"
       @focus="trigger?.matches(':focus-visible') && showHint()" @blur="hideHint"
-      @click="visible ? hideHint() : showHint()">
+      :onClick="inline ? undefined : toggleHint">
       <template v-for="(value, index) in values" :key="index">
         <span v-if="index" class="separator"> / </span><span>{{ value }}</span>
       </template>
-    </button>
+    </component>
     <span v-if="visible" :id="tooltipId" role="tooltip" :class="{ below }">{{ hint }}</span>
   </span>
 </template>

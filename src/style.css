@@ -1,6 +1,12 @@
 html {
   color-scheme: light dark;
   background: light-dark(#eeeee6, #171d19);
+  /* Changing the height of the diary must not move the centered calendar. */
+  scrollbar-gutter: stable;
+}
+
+@supports not (scrollbar-gutter: stable) {
+  html { overflow-y: scroll; }
 }
 
 body {
@@ -134,7 +140,7 @@ body {
 }
 #app .planner-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 221px;
+  grid-template-columns: minmax(0, 1fr) clamp(356px, 31%, 380px);
   gap: 15px;
   padding: 15px 16px 0;
   align-items: start;
@@ -631,6 +637,15 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+@media (max-width: 959px) {
+  #app { padding-inline: 12px; }
+  #app .planner-body {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 10px;
+    padding-inline: 10px;
+  }
+  #app .day-panel { padding-inline: 10px; }
 }
 @media (max-width: 775px) {
   #app .planner-body {

@@ -15,7 +15,7 @@ import { useChallenges } from './composables/useChallenges'
 import { useMeals } from './composables/useMeals'
 import { usePlanner } from './composables/usePlanner'
 import { usePlannerAuth } from './composables/usePlannerAuth'
-import { entryFromFood, totalCalories, type Food, type MealEntry, type MealGoal, type MealType } from './domain/meals'
+import { entryFromFood, suggestedMeal, totalCalories, type Food, type MealEntry, type MealGoal, type MealType } from './domain/meals'
 import { cloudCatalogRepository, localCatalogRepository } from './repositories/catalogRepository'
 import { cloudChallengeRepository, localChallengeRepository } from './repositories/challengeRepository'
 import { cloudMealRepository, localMealRepository } from './repositories/mealRepository'
@@ -56,6 +56,7 @@ const mealView = computed(() => {
 })
 const meals = useMeals(computed(() => repositories.value?.meals ?? null), mealView, today)
 const showMeals = ref(false)
+const activeMeal = ref<MealType | null>(null)
 const mealSummary = computed(() => {
   if (selected.value > today.value) return ''
   if (meals.loading.value) return '读取中…'
@@ -63,19 +64,18 @@ const mealSummary = computed(() => {
   const entries = meals.entries.value
   return entries.length ? `${totalCalories(entries)} kcal` : '未记录'
 })
-const recordingFrom = ref<{ date: string; mode: 'day' | 'week' | 'month' } | null>(null)
+const recordingFrom = ref<{ date: string; mode: 'day' | 'week' | 'month'; meal: MealType } | null>(null)
 const mealDialog = shallowRef<{ kind: 'goal' } | { kind: 'new' | 'edit'; entries: MealEntry[] } | null>(null)
 
-function chooseFoods() {
+function chooseFoods(meal: MealType) {
   if (mode.value !== 'day' && mode.value !== 'week' && mode.value !== 'month') return
-  recordingFrom.value = { date: selected.value, mode: mode.value }
+  recordingFrom.value = { date: selected.value, mode: mode.value, meal }
   mode.value = 'meals'
 }
 
 function startMeal(foods: Food[], filter: MealType | null) {
   const date = recordingFrom.value?.date ?? today.value
-  const first = foods[0]
-  const meal = filter ?? first.meals.find(type => foods.every(food => food.meals.includes(type))) ?? first.meals[0]
+  const meal = filter ?? suggestedMeal(foods, recordingFrom.value?.meal)
   meals.mutationError.value = ''
   mealDialog.value = { kind: 'new', entries: foods.map(food => entryFromFood(food, date, meal)) }
 }
@@ -100,6 +100,7 @@ async function saveMeal(entries: MealEntry[]) {
   selectDay(date)
   mode.value = origin === 'month' || (origin === 'week' && !window.matchMedia('(max-width: 560px)').matches)
     ? origin : 'day'
+  activeMeal.value = entries[0].meal
   showMeals.value = true
 }
 
@@ -112,6 +113,9 @@ async function saveGoal(goal: MealGoal | null) {
   if (await meals.setGoal(goal)) mealDialog.value = null
 }
 
+watch(showMeals, visible => {
+  if (!visible) activeMeal.value = null
+}, { flush: 'sync' })
 watch(mode, (value, previous) => {
   if (value !== 'meals') recordingFrom.value = null
   if (previous === 'day' || (value !== 'week' && value !== 'month')) showMeals.value = false
@@ -226,7 +230,7 @@ onUnmounted(() => {
         :activities="catalog.data.value.activities" :habits="catalog.data.value.habits"
         @select="selectDay" @open-day="openDay" @navigate="navigate" @today="selectDay(today)"
         @edit="openEditor" @plan="planSelection" @check="changeCheckin">
-        <DailyMeals :date="selected" :today="today" :entries="meals.entries.value" :goal="meals.goal.value"
+        <DailyMeals v-model:active-meal="activeMeal" :date="selected" :today="today" :entries="meals.entries.value" :goal="meals.goal.value"
           :compact="compact" :day-view="mode === 'day'" @open="showMeals = true" @back="showMeals = false"
           :needs-migration="meals.needsMigration.value"
           :loading="meals.loading.value" :error="meals.error.value" :busy="meals.busy.value"

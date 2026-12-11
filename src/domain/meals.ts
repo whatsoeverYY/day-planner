@@ -79,6 +79,12 @@ export function newId() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
+export function suggestedMeal(foods: Food[], preferred?: MealType): MealType {
+  const shared = (meal: MealType) => foods.every(food => food.meals.includes(meal))
+  if (preferred && shared(preferred)) return preferred
+  return foods[0].meals.find(shared) ?? foods[0].meals[0]
+}
+
 export function entryFromFood(food: Food, date: string, meal: MealType): MealEntry {
   const entry: MealEntry = {
     id: newId(), date, meal, name: food.name, unit: food.unit,
