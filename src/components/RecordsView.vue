@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { eligibleHabitDays, habitEligibleOn, type ActivityDefinition, type HabitDefinition } from '../domain/catalog'
 import {
   WEEKDAYS, clock, dayCount, dayLabel, durationLabel, isDateKey, shiftDay, weekday,
@@ -23,8 +23,10 @@ const emit = defineEmits<{
 }>()
 
 const calendarWeekdays = [...WEEKDAYS.slice(1), WEEKDAYS[0]]
-const activityPageSize = 7
-const activityLimit = ref(activityPageSize)
+const initialActivityLimit = 7
+const activityIncrement = 10
+const activityLimit = ref(initialActivityLimit)
+const activityHeading = ref<HTMLHeadingElement | null>(null)
 const checkinPageSize = 31
 const checkinPage = ref(0)
 
@@ -99,12 +101,19 @@ const checkinCalendar = computed(() => {
 })
 
 watch(() => [props.query.kind, props.query.item, props.query.start, props.query.end], () => {
-  activityLimit.value = activityPageSize
+  activityLimit.value = initialActivityLimit
   checkinPage.value = 0
 })
 watch(checkinPageCount, (count) => {
   checkinPage.value = Math.min(checkinPage.value, Math.max(0, count - 1))
 })
+
+async function collapseActivities() {
+  activityLimit.value = initialActivityLimit
+  await nextTick()
+  activityHeading.value?.focus({ preventScroll: true })
+  activityHeading.value?.scrollIntoView({ block: 'nearest' })
+}
 
 function setPreset(days: number) {
   emit('update', { ...props.query, start: shiftDay(props.today, 1 - days), end: props.today })
@@ -196,7 +205,7 @@ function setDate(field: 'start' | 'end', event: Event) {
         </template>
       </div>
       <template v-if="isActivity">
-        <h3 id="record-details-heading">安排明细</h3>
+        <h3 id="record-details-heading" ref="activityHeading" tabindex="-1">安排明细</h3>
         <table
           v-if="matchingEvents.length"
           class="record-table"
@@ -226,12 +235,17 @@ function setDate(field: 'start' | 'end', event: Event) {
           </tbody>
         </table>
         <p v-else class="record-empty">这段时间还没有该活动的安排。</p>
-        <button
-          v-if="matchingEvents.length > activityLimit"
-          class="planner-button record-more"
-          type="button"
-          @click="activityLimit += activityPageSize"
-        >查看更多（还有 {{ matchingEvents.length - activityLimit }} 条）</button>
+        <div v-if="matchingEvents.length > initialActivityLimit" class="record-more record-actions">
+          <template v-if="activityLimit < matchingEvents.length">
+            <button class="planner-button" type="button" @click="activityLimit += activityIncrement">
+              查看更多（还有 {{ matchingEvents.length - activityLimit }} 条）
+            </button>
+            <button class="planner-button" type="button" @click="activityLimit = matchingEvents.length">
+              查看全部
+            </button>
+          </template>
+          <button v-else class="planner-button" type="button" @click="collapseActivities">收起</button>
+        </div>
       </template>
       <template v-else>
         <div class="record-calendar-heading">
@@ -292,6 +306,12 @@ function setDate(field: 'start' | 'end', event: Event) {
 </template>
 
 <style scoped>
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .record-loading {
   margin-top: 10px;
   color: var(--dp-sub);
