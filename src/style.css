@@ -1012,26 +1012,22 @@ body {
 #app .record-table :is(th, td):last-child { text-align: end; }
 #app .record-table.with-duration th:first-child { width: 38%; }
 #app .record-table.with-duration th:last-child { width: 23%; }
-#app .record-table.with-duration .record-row-detail {
-  display: grid;
-  gap: 2px;
-}
 #app .record-duration {
   color: var(--dp-accent);
   font-weight: 620;
   white-space: nowrap;
 }
-#app .record-row-day, #app .record-row-detail {
+#app .record-row-day {
   display: inline-flex;
   align-items: baseline;
-  gap: 7px;
+  column-gap: 7px;
   flex-wrap: wrap;
 }
 #app .record-note {
   font-size: 11px;
   color: var(--dp-sub);
 }
-#app .record-row-day time, #app .record-row-detail > span { white-space: nowrap; }
+#app .record-row-day time, #app .record-row-detail { white-space: nowrap; }
 #app .record-more { margin-top: 8px; }
 @media (max-width: 540px) {
   #app .records-panel {
@@ -1045,6 +1041,18 @@ body {
     appearance: none;
     margin: 0;
   }
+}
+@media (max-width: 400px) {
+  #app .record-table.with-duration { font-size: 12px; }
+  #app .record-duration {
+    white-space: normal;
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+}
+@media (max-width: 350px) {
+  #app [data-mode="records"] .records-panel { margin-inline: 0; }
+  #app .record-table.with-duration th:first-child { width: auto; }
 }
 @media (pointer: coarse) {
   #app .record-field :is(select,input) {

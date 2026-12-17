@@ -133,7 +133,7 @@ function setDate(field: 'start' | 'end', event: Event) {
       <h2 id="record-heading">单项记录</h2>
       <div class="record-presets" role="group" aria-label="快捷日期范围">
         <button
-          v-for="days in [7, 30]"
+          v-for="days in [7, 30, 100]"
           :key="days"
           class="planner-button"
           type="button"
@@ -218,11 +218,8 @@ function setDate(field: 'start' | 'end', event: Event) {
                   <span class="record-note">周{{ WEEKDAYS[weekday(item.date)] }}</span>
                 </span>
               </td>
-              <td>
-                <span class="record-row-detail">
-                  <span>{{ clock(item.start) }}–{{ clock(item.end) }}</span>
-                  <span v-if="item.workException" class="record-note">工作时段例外</span>
-                </span>
+              <td class="record-row-detail">
+                {{ clock(item.start) }}–{{ clock(item.end) }}<span v-if="item.workException" class="record-note">（工作时段例外）</span>
               </td>
               <td v-if="showDuration" class="record-duration">{{ durationLabel(item.end - item.start) }}</td>
             </tr>
