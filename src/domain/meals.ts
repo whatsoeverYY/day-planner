@@ -15,6 +15,7 @@ export const FOOD_RATINGS = {
   avoid: '不建议',
   unrated: '未评级',
 } as const
+const ratingOrder = Object.keys(FOOD_RATINGS)
 export const NUTRITION_METRICS = [
   { key: 'calories', label: '热量', unit: 'kcal' },
   { key: 'proteinGrams', label: '蛋白质', unit: 'g' },
@@ -27,6 +28,10 @@ export type FoodUnit = typeof FOOD_UNITS[number]
 export type MeasureUnit = typeof MEASURE_UNITS[number]
 export type MealType = keyof typeof MEALS
 export type FoodRating = keyof typeof FOOD_RATINGS
+export type FoodSort = {
+  key: typeof NUTRITION_METRICS[number]['key']
+  direction: 'asc' | 'desc'
+}
 
 interface ServingMeasurement {
   // Net contents of one item, even when the reference serving has several.
@@ -77,6 +82,19 @@ export function newId() {
   bytes[8] = (bytes[8] & 0x3f) | 0x80
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
+export function compareFoods(a: Food, b: Food, sort: FoodSort | null): number {
+  if (sort) {
+    const left = a[sort.key]
+    const right = b[sort.key]
+    if (left == null && right != null) return 1
+    if (right == null && left != null) return -1
+    if (left != null && right != null && left !== right) {
+      return sort.direction === 'asc' ? left - right : right - left
+    }
+  }
+  return ratingOrder.indexOf(a.rating) - ratingOrder.indexOf(b.rating) || a.name.localeCompare(b.name, 'zh-CN')
 }
 
 export function suggestedMeal(foods: Food[], preferred?: MealType): MealType {

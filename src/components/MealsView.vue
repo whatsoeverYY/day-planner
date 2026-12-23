@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Pencil, Plus, Search, Target, Trash2, Utensils } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ChevronsUpDown, Pencil, Plus, Search, Target, Trash2, Utensils } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import {
-  FOOD_RATINGS, MEALS, foodAmountLabel, goalLabel, newId,
-  type Food, type FoodRating, type MealGoal, type MealType,
+  FOOD_RATINGS, MEALS, NUTRITION_METRICS, compareFoods, foodAmountLabel, goalLabel, newId,
+  type Food, type FoodRating, type FoodSort, type MealGoal, type MealType,
 } from '../domain/meals'
 import FoodEditor from './FoodEditor.vue'
+import FoodSortMenu from './FoodSortMenu.vue'
 
 const props = defineProps<{
   foods: Food[]
@@ -27,20 +28,31 @@ const emit = defineEmits<{
 const query = ref('')
 const meal = ref<MealType | null>(null)
 const rating = ref<FoodRating | ''>('')
+const sort = ref<FoodSort | null>(null)
 const editor = ref<{ action: 'create' | 'edit' | 'delete'; food: Food } | null>(null)
 const selected = ref(new Set<string>())
 const selectedFoods = computed(() => props.foods.filter((food) => selected.value.has(food.id)))
 const unavailable = computed(() => props.busy || props.loading || Boolean(props.error))
-const ratingOrder = Object.keys(FOOD_RATINGS)
 const visibleFoods = computed(() => {
   const search = query.value.trim().toLowerCase()
   return props.foods.filter((food) =>
     (!meal.value || food.meals.includes(meal.value)) &&
     (!rating.value || food.rating === rating.value) &&
     food.name.toLowerCase().includes(search),
-  ).sort((a, b) => ratingOrder.indexOf(a.rating) - ratingOrder.indexOf(b.rating) ||
-    a.name.localeCompare(b.name, 'zh-CN'))
+  ).sort((a, b) => compareFoods(a, b, sort.value))
 })
+
+function nextSort(key: FoodSort['key']): FoodSort | null {
+  if (sort.value?.key !== key) return { key, direction: 'desc' }
+  if (sort.value.direction === 'desc') return { key, direction: 'asc' }
+  return null
+}
+
+function sortHint(key: FoodSort['key']) {
+  const next = nextSort(key)
+  if (!next) return '点击恢复默认排序'
+  return next.direction === 'desc' ? '点击从高到低排序' : '点击从低到高排序'
+}
 
 function resetFilters() {
   meal.value = null
@@ -102,6 +114,7 @@ function clearSelection() {
           <option v-for="(label, value) in FOOD_RATINGS" :key="value" :value="value">{{ label }}</option>
         </select>
       </label>
+      <FoodSortMenu v-model="sort" />
     </div>
     <div v-if="error" class="record-error">
       <span role="alert">{{ error }}</span>
@@ -122,9 +135,15 @@ function clearSelection() {
         <tr>
           <th scope="col">食物（可多选）</th>
           <th scope="col">份量</th>
-          <th scope="col">热量</th>
-          <th scope="col">蛋白质</th>
-          <th scope="col">碳水</th>
+          <th v-for="{ key, label } in NUTRITION_METRICS" :key="key" scope="col" class="sort-heading"
+            :aria-sort="sort?.key === key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined">
+            <button type="button" class="sort-column" :title="sortHint(key)" @click="sort = nextSort(key)">
+              {{ label }}
+              <ChevronsUpDown v-if="sort?.key !== key" aria-hidden="true" />
+              <ArrowDown v-else-if="sort.direction === 'desc'" aria-hidden="true" />
+              <ArrowUp v-else aria-hidden="true" />
+            </button>
+          </th>
           <th scope="col">适用餐次</th>
           <th scope="col">评级</th>
           <th scope="col">备注</th>
@@ -141,12 +160,9 @@ function clearSelection() {
             </label>
           </td>
           <td class="amount">{{ foodAmountLabel(food) }}</td>
-          <td class="calories">{{ food.calories }} kcal</td>
-          <td class="nutrient">
-            <span>蛋白质</span>{{ food.proteinGrams == null ? '—' : `${food.proteinGrams} g` }}
-          </td>
-          <td class="nutrient">
-            <span>碳水</span>{{ food.carbsGrams == null ? '—' : `${food.carbsGrams} g` }}
+          <td v-for="{ key, label, unit } in NUTRITION_METRICS" :key="key"
+            :class="[key === 'calories' ? 'calories' : 'nutrient', { sorted: sort?.key === key }]">
+            <span v-if="key !== 'calories'">{{ label }}</span>{{ food[key] == null ? '—' : `${food[key]} ${unit}` }}
           </td>
           <td class="meal-types">{{ food.meals.map((item) => MEALS[item]).join('、') }}</td>
           <td class="food-rating"><span :class="food.rating">{{ FOOD_RATINGS[food.rating] }}</span></td>
@@ -221,7 +237,29 @@ function clearSelection() {
   margin-bottom: 4px;
 }
 #app .food-table td { vertical-align: middle; }
-.food-table tr.chosen { background: var(--dp-column); }
+#app .food-table .sort-heading { padding: 0; }
+#app .sort-column {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+#app .sort-column .lucide { width: 14px; height: 14px; }
+#app .sort-column:hover { background: var(--dp-column); color: var(--dp-accent); }
+#app .sort-heading[aria-sort] .sort-column {
+  color: var(--dp-accent);
+  background: var(--dp-select);
+  box-shadow: inset 0 -2px var(--dp-accent);
+  font-weight: 620;
+}
+.food-table .sorted { color: var(--dp-accent); font-weight: 620; }
+.food-table tr.chosen, .food-table .sorted { background: var(--dp-column); }
+.food-table tr.chosen .sorted { background: var(--dp-select); }
 .food-name {
   width: 16%;
   font-weight: 620;
@@ -295,9 +333,19 @@ function clearSelection() {
   box-shadow: 0 3px 12px var(--dp-shadow);
 }
 .selection-bar span { margin-inline-end: auto; color: var(--dp-accent); }
+@media (width > 760px) {
+  #app .food-table :is(.calories, .nutrient) { padding-inline: 6px; }
+  .calories { min-width: 72px; }
+  .amount { min-width: 48px; }
+}
+@media (760px < width <= 959px) {
+  .food-name { width: 15%; }
+  .food-note { width: 11%; }
+  .meal-types { text-wrap: balance; }
+}
 @media (max-width: 760px) {
   #app .record-heading .goal-summary { order: 1; width: 100%; margin: 0; font-size: 12px; }
-  .food-filters { grid-template-columns: minmax(0, 1fr) auto; }
+  .food-filters { grid-template-columns: minmax(0, 1fr) auto auto; }
   .record-presets { grid-column: 1 / -1; }
   .record-presets button { flex: 1; }
   .food-table, .food-table tbody { display: block; }
@@ -319,6 +367,12 @@ function clearSelection() {
   .food-rating { grid-row: 1; grid-column: 3; text-align: end; }
   .calories, .nutrient + .nutrient { grid-column: 2 / -1; }
   .nutrient span { display: inline; color: var(--dp-sub); margin-inline-end: 6px; }
+  .food-table .sorted {
+    justify-self: start;
+    border-radius: 4px;
+    box-shadow: 0 0 0 2px var(--dp-column);
+  }
+  .food-table .sorted span { color: inherit; }
   .meal-types { grid-column: 1 / -1; font-size: 12px; }
   .food-note { grid-column: 1 / -1; min-width: 0; font-size: 12px; }
   .food-note.empty { display: none; }
@@ -327,8 +381,16 @@ function clearSelection() {
   .food-tools .meal-actions button:first-child { margin-inline-end: auto; }
 }
 @media (max-width: 420px) {
+  .food-filters { gap: 6px; }
   .record-heading .meal-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
   #app .goal-button, .selection-bar { font-size: 13px; }
   #app .record-presets button { padding-inline: 4px; }
+}
+@media (max-width: 360px) {
+  .food-filters { grid-template-columns: 1fr 1fr; }
+  .food-search { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  #app .sort-column { min-height: 44px; }
 }
 </style>

@@ -1,12 +1,54 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { entryFromFood, mealNutritionLabels, nutritionProgress, nutritionTotals, suggestedMeal, type Food } from '../src/domain/meals.ts'
+import {
+  compareFoods, entryFromFood, mealNutritionLabels, nutritionProgress, nutritionTotals, suggestedMeal,
+  type Food, type FoodSort,
+} from '../src/domain/meals.ts'
 
 const food: Food = {
   id: 'rice', name: '牛肉饭', amount: 2, unit: '份', netAmount: 300, netUnit: '克',
   meals: ['lunch'], rating: 'recommended', calories: 900, proteinGrams: 48, carbsGrams: 120,
 }
 const entry = entryFromFood(food, '2026-12-11', 'lunch')
+
+function sortedNames(foods: Food[], sort: FoodSort | null) {
+  return [...foods].sort((a, b) => compareFoods(a, b, sort)).map(item => item.name)
+}
+
+test('default order and nutrient ties use rating then Chinese name, even in descending order', () => {
+  const foods: Food[] = [
+    { ...food, name: '浓汤', rating: 'unrated' },
+    { ...food, name: '蛋糕', rating: 'avoid' },
+    food,
+    { ...food, name: '包子', rating: 'sometimes' },
+    { ...food, name: '鸡胸肉' },
+  ]
+  const expected = ['鸡胸肉', '牛肉饭', '包子', '蛋糕', '浓汤']
+  assert.deepEqual(sortedNames(foods, null), expected)
+  assert.deepEqual(sortedNames(foods, { key: 'calories', direction: 'desc' }), expected)
+})
+
+test('food sorting compares the numbers for the listed portion in each nutrition column', () => {
+  const foods: Food[] = [
+    food,
+    { ...food, name: '鸡胸肉', amount: 1, calories: 500, proteinGrams: 50.5, carbsGrams: 0 },
+    { ...food, name: '燕麦片', amount: 1, calories: 152, proteinGrams: 5.3, carbsGrams: 27.1 },
+  ]
+  assert.deepEqual(sortedNames(foods, { key: 'calories', direction: 'asc' }), ['燕麦片', '鸡胸肉', '牛肉饭'])
+  assert.deepEqual(sortedNames(foods, { key: 'proteinGrams', direction: 'desc' }), ['鸡胸肉', '牛肉饭', '燕麦片'])
+  assert.deepEqual(sortedNames(foods, { key: 'carbsGrams', direction: 'asc' }), ['鸡胸肉', '燕麦片', '牛肉饭'])
+})
+
+test('unknown nutrients always follow measured values including zero', () => {
+  const foods: Food[] = [
+    { ...food, name: '浓汤', proteinGrams: undefined },
+    food,
+    { ...food, name: '白水', proteinGrams: 0, rating: 'unrated' },
+    { ...food, name: '面包', proteinGrams: null },
+  ]
+  assert.deepEqual(sortedNames(foods, { key: 'proteinGrams', direction: 'asc' }), ['白水', '牛肉饭', '面包', '浓汤'])
+  assert.deepEqual(sortedNames(foods, { key: 'proteinGrams', direction: 'desc' }), ['牛肉饭', '白水', '面包', '浓汤'])
+})
 
 test('logging from a meal tab prefers that meal only when every selected food supports it', () => {
   const main: Food = { ...food, meals: ['lunch', 'dinner'] }
